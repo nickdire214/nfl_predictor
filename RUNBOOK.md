@@ -58,6 +58,9 @@ venv\Scripts\python.exe -m src.features.rushing
 REM 4. Diff against the snapshot — confirm the refresh was purely additive
 venv\Scripts\python.exe scripts\diff_snapshot.py --date YYYY-MM-DD
 
+REM 4b. Artifact staleness audit — exits 1 on an undocumented rebuild (step 109)
+venv\Scripts\python.exe scripts\check_artifact_staleness.py
+
 REM 5. Grade the completed week (all three markets) — LAST, see note below
 REM     PRE-SEASON: skip — there is nothing to grade before week 1 is played.
 venv\Scripts\python.exe -m src.models.evaluate           --season YYYY --week N
@@ -93,6 +96,22 @@ compares by natural key rather than row count (a count cannot tell 10 added from
 15 added and 5 dropped), reports which season/week the added rows belong to, and
 checks every shared row for value drift. Read its VERDICT block before doing
 anything downstream.
+
+**Step 4b, and why it exists (added 2026-10-22, step 109).** `scripts/check_artifact_staleness.py`
+compares every `models/` artifact mtime against a ledger of the DECISIONS row that
+documents its most recent rebuild, and **exits 1** if a file is newer than its
+ledger date or is missing from the ledger entirely. The rule below -- rebuild
+artifacts only on a deliberate decision **and log it** -- was skipped on
+2026-09-07, when four artifacts were rebuilt during the pre-season reingestion
+with no DECISIONS row. Nothing failed loudly; what failed quietly is that the
+2025 Ridge-q50 reference values in `scripts/test_2026wk1_rushing_predictions.py`
+went on describing a q50 estimator that no longer existed, and 81 days later a
+diagnostic read a real 2026-vs-2025 difference out of what was purely an
+artifact-version mismatch (steps 107-108). A stale **descriptive** value buys a
+wrong inference; a stale **gate** would mean a test returning verdicts against
+the wrong bar, which is worse. **When you rebuild an artifact, log it in
+DECISIONS.md and bump the ledger in the same commit** -- the check is what makes
+forgetting cost a red Tuesday instead of a silent month.
 
 **Why the snapshot (step 1) is not optional.** An nflverse refresh can silently
 change *historical* values, not just append new ones. After the August 2026

@@ -2,8 +2,8 @@
 
 Mirrors scripts/test_2026wk1_receiving_predictions.py (Step 40) but drives the
 rushing stack. Loads the game-lines snapshot saved in Step 20 (no new API call),
-re-fetches events (free endpoint) to recover event_id -> (season, week, team),
-builds consensus lines and line_overrides for 2026 week 1, then runs
+loads a PINNED events snapshot (step 106; no API call) to recover
+event_id -> (season, week, team), builds consensus lines and line_overrides for 2026 week 1, then runs
 run_week_rushing with label="aug_test" so the output doesn't collide with real
 weekly logs.
 
@@ -24,13 +24,13 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.ingestion.odds import (
     consensus_game_lines,
-    fetch_events,
     lines_to_overrides,
     match_events_to_schedule,
 )
 from src.models.predict_rushing import QUANTILE_LEVELS, run_week_rushing
 
 LINES_PATH = PROJECT_ROOT / "data" / "raw" / "odds" / "game_lines_2026wk1_test_2026-06-11.parquet"
+EVENTS_PATH = PROJECT_ROOT / "data" / "raw" / "odds" / "events_2026wk1wk2_pinned.parquet"
 
 QUANTILE_COLS = [f"q{int(round(level * 100)):02d}" for level in QUANTILE_LEVELS]
 
@@ -40,7 +40,13 @@ PROP_SLICE_MIN_CARRIES_L8 = 8
 lines_df = pd.read_parquet(LINES_PATH)
 print(f"Loaded {len(lines_df)} lines rows from {LINES_PATH.name}")
 
-events_df = fetch_events()
+# Step 106: pinned to a saved snapshot instead of the live fetch_events().
+# fetch_events() returns only UPCOMING events, so once week 1 was played the
+# feed stopped containing it and the step-75 week guard correctly raised. The
+# fixture is rebuilt from saved props_raw payloads by
+# scripts/build_events_fixture.py (zero API credits) and spans 2026 weeks 1-2,
+# so lines_to_overrides still filters 32 -> 16 exactly as it did live.
+events_df = pd.read_parquet(EVENTS_PATH)
 matched = match_events_to_schedule(events_df)
 
 consensus_df = consensus_game_lines(lines_df)
@@ -97,8 +103,8 @@ else:
     print(result.loc[violations, ["team", "player"] + QUANTILE_COLS].to_string(index=False))
 
 # (c) Ridge-vs-q50 relationship at forward-week scale. The 2025 season replay found
-# mean signed gap +4.58 (Ridge above the quantile median -- the right-skew signature)
-# and mean |gap| 6.54. This is a shape check on a forward week, not a pass/fail bar.
+# mean signed gap +4.28 (Ridge above the quantile median -- the right-skew signature)
+# and mean |gap| 6.41. This is a shape check on a forward week, not a pass/fail bar.
 print("\n(c) Calibrated Ridge vs quantile-model median (pred_rushing_yards - q50):")
 gap = result["pred_rushing_yards"] - result["q50"]
 
@@ -114,16 +120,28 @@ def _gap_stats(label, mask):
 
 
 # Split by the prop-slice selector now carried in the log (carries_l8 >= 8).
-# The step-34 replay figures (mean +4.58, mean|gap| 6.54) are PROP-SLICE numbers,
-# not all-GRADED (verified in step 54 item 0 by recomputing from the 2025 grades
-# files: all-GRADED is +3.73 / 6.02). So the prop line below is the apples-to-
-# apples comparator, and the all-rows line is NOT comparable to +4.58.
+# The replay figures (mean +4.28, mean|gap| 6.41) are PROP-SLICE numbers sliced on
+# actual_carries_l8 >= 8 over GRADED rows, not all-GRADED (all-GRADED is
+# +1.20 / 6.38). So the prop line below is the apples-to-apples comparator, and
+# the all-rows line is NOT comparable to +4.28.
+#
+# STEP 108: these four values were REFRESHED on 2026-10-22. The originals
+# (+4.58 / 6.54 prop, +3.73 / 6.02 all-GRADED) were computed on 2026-06-18 from
+# the 2025 grades files and PREDATED the 2026-09-07 refit of
+# models/rushing_quantile_models.pkl by 81 days, so they described a pipeline
+# that no longer existed. Recomputed with the current artifacts on the identical
+# definition they get +4.2774 / 6.4082 (prop, n=670) and +1.1975 / 6.3761
+# (all-GRADED, n=1484). The refresh was pre-registered before the recompute and
+# triggered at 1.09 SE of the prop-slice mean; it catches up on an update the
+# Sep 7 refit should have forced and did not. It changes no verdict: check (c)'s
+# only pass/fail is gap.mean() > 0, which reads none of these numbers.
 prop_mask = result["carries_l8"] >= PROP_SLICE_MIN_CARRIES_L8
 _gap_stats("all rows", pd.Series(True, index=result.index))
 _gap_stats(f"prop (carries_l8>={PROP_SLICE_MIN_CARRIES_L8})", prop_mask)
 _gap_stats("rest (low-volume)", ~prop_mask)
-print(f"\n    2025 replay reference (PROP SLICE, the comparable one): mean +4.58, mean|gap| 6.54")
-print(f"    2025 replay reference (all GRADED, not comparable): mean +3.73, mean|gap| 6.02")
+print(f"\n    2025 replay reference (PROP SLICE, the comparable one): mean +4.28, mean|gap| 6.41")
+print(f"    2025 replay reference (all GRADED, not comparable): mean +1.20, mean|gap| 6.38")
+print(f"    (refreshed step 108, 2026-10-22, current artifacts; was +4.58/6.54 and +3.73/6.02 from 2026-06-18, pre-refit)")
 skew_verdict = "consistent with right-skew" if gap.mean() > 0 else "FLAG: Ridge below q50 on average"
 print(f"    {skew_verdict}")
 

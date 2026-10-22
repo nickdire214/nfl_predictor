@@ -1,0 +1,613 @@
+================================================================================
+STEP 100 - 2026 WEEK 4 GRADING
+NFL player-prop prediction system
+Run 2026-10-07 (Wednesday). Full Tuesday sequence, corrected order.
+No DECISIONS row recorded.
+================================================================================
+
+
+1. SNAPSHOT
+--------------------------------------------------------------------------------
+data/_feature_backups/2026-10-07/
+  features/  9 files  (defense_team_week, defense_team_week_ftn,
+                       offense_drives_team_week, qb_base, qb_matrix,
+                       receiving_base, receiving_matrix, rushing_base,
+                       rushing_matrix)
+  raw/       5 files  (injuries, player_stats, players, schedules, snap_counts)
+  total 15 MB
+
+Eight snapshots now on disk: 08-27, 09-07, 09-15, 09-22, 09-22-pre-step95,
+09-29, 10-01-pre-week4, 10-07.
+
+
+2. REFRESH
+--------------------------------------------------------------------------------
+player_stats   98,187 ->  99,297  (+1,110)   2026 weeks [1,2,3,4]
+snap_counts   137,105 -> 138,587  (+1,482)   2026 weeks [1,2,3,4]
+injuries       29,885 ->  30,222    (+337)
+players        24,834 ->  24,844     (+10)
+schedules       1,696 ->   1,696      (+0)   all 16 week-4 games scored
+
+Week-4 actuals present before grading, which is what the corrected ordering
+exists to guarantee.
+
+
+3. REBUILD AND DIFF
+--------------------------------------------------------------------------------
+QB_MATRIX RECONCILIATION GUARD: PASSED SILENTLY.
+
+    Team-game reconciliation: OK - all 2,976 played team-games produced a row.
+
+No raise, no warning block. 2,944 -> 2,976 = +32, exactly week 4's 32 teams.
+Nothing to stop for.
+
+Designation-agreement diagnostic:
+
+    season   games   agree  differ  differ %
+      2021     570     555      15      2.6%
+      2022     568     549      19      3.3%
+      2023     570     552      18      3.2%
+      2024     570     520      50      8.8%
+      2025     570     549      21      3.7%
+      2026     128     119       9      7.0%
+       ALL    2976    2844     132      4.4%
+
+2026 went from 6/96 to 9/128, so week 4 added three disagreements. 2026 is now
+running at roughly twice the 2021-23 and 2025 rate, second only to 2024.
+
+Both label-vocabulary audits: "OK: all labels recognized (no unknown synonyms)".
+
+SNAPSHOT DIFF - PURELY ADDITIVE ACROSS ALL THREE MATRICES, ZERO DRIFT.
+
+    qb_matrix          (2944, 57) -> (2976, 57)   +32   2026 wk04: 32
+    receiving_matrix  (31620, 57) -> (31965, 57)  +345  2026 wk04: 345
+    rushing_matrix      (8282, 49) -> (8374, 49)   +92  2026 wk04: 92
+
+    rows REMOVED: 0 in all three
+    historical value drift: NONE - all shared rows identical, all three
+
+This is the first fully clean diff since the cadence was established. Week 3's
+run added 31 unexpected historical rushing rows and drifted carry_share on up
+to 130 rows, all traced to one player's WR->RB reclassification. Nothing
+comparable this week.
+
+The step-99 fix to scripts/diff_snapshot.py holds: no SyntaxWarning printed
+above the VERDICT block.
+
+
+4. GRADES
+--------------------------------------------------------------------------------
+
+4.1 QB PASSING
+
+    rows: 31 (GRADED=29, WRONG_STARTER=2, NO_STATS=0)
+    starter accuracy : 29/31 = 0.935
+    MAE              : 63.18
+    bias             : -6.90   (negative = under-predicted)
+    over/under       : 15/29 = 0.517
+
+    bucket       observed   expected   count
+    below_p10       20.7%      10.0%       6
+    p10-p25          0.0%      15.0%       0
+    p25-p50         24.1%      25.0%       7
+    p50-p75         20.7%      25.0%       6
+    p75-p90         20.7%      15.0%       6
+    above_p90       13.8%      10.0%       4
+
+    wrong-starter games:
+      CHI: predicted Case Keenum,    actual Tyson Bagent
+      WAS: predicted Marcus Mariota, actual Athan Kaliakmanis
+
+MAE deteriorated sharply from week 3 (44.03 -> 63.18) and the bias flipped
+sign (+0.89 -> -6.90). The bucket distribution is the tell: 10 of 29 rows
+landed in the two outer tails (below_p10 or above_p90) against an expected 6,
+and ZERO rows landed in p10-p25. Week 4 was bimodal at the quarterback level -
+either the model was close or it was wildly off, with little in between.
+Six rows missed by more than 100 yards in absolute terms.
+
+4.2 RECEIVING
+
+    rows: 410 (GRADED=326, DID_NOT_PLAY=72, NO_STATS=12)
+    availability accuracy : 326/398 = 0.819
+    MAE  (all GRADED, n=326)                : 16.73   bias -1.96
+    MAE  (prop slice, targets_l8>=3, n=135) : 26.85   bias -4.23
+    over/under : 87/161 = 0.540
+
+    bucket       observed   expected   count
+    below_p10        5.2%      10.0%      17
+    p10-p25          7.4%      15.0%      24
+    p25-p50         31.9%      25.0%     104
+    p50-p75         34.4%      25.0%     112
+    p75-p90         12.3%      15.0%      40
+    above_p90        8.9%      10.0%      29
+
+Prop-slice MAE is the worst of the three graded weeks (23.01, 23.22, 26.85) and
+the under-prediction bias widened to -4.23. The buckets are over-concentrated
+in the middle two (66.3% observed against 50% expected), which means the
+intervals were too WIDE this week - the opposite of the usual failure.
+
+4.3 RB RUSHING
+
+    rows: 107 (GRADED=88, DID_NOT_PLAY=14, NO_STATS=5)
+    availability accuracy : 88/102 = 0.863
+    point MAE (all GRADED, n=88)                 : 17.33   bias -2.40
+    point MAE (prop slice, carries_l8>=8, n=37)  : 23.69   bias -4.18
+    over/under : 29/58 = 0.500
+
+    bucket       observed   expected   weight
+    below_q10       23.9%      10.0%     21.0
+    q10-q25          9.1%      15.0%      8.0
+    q25-q50         25.0%      25.0%     22.0
+    q50-q75         17.0%      25.0%     15.0
+    q75-q90         14.8%      15.0%     13.0
+    above_q90       10.2%      10.0%      9.0
+
+Best rushing MAE of the season (28.01 -> 24.47 -> 23.69) and best availability
+accuracy (0.773 -> 0.843 -> 0.863). Over/under recovered from week 3's 33.3%
+to an even 50.0%.
+
+below_q10 at 23.9% against 10% expected is the standing rushing problem: the
+quantile model's lower tail is too high, because it assigns meaningful floors
+to players who end up with zero touches. See section 5.5.
+
+
+5. THE PRE-REGISTERED CALLS
+--------------------------------------------------------------------------------
+
+5.1 CHI - the pre-registered WRONG_STARTER call: CORRECT
+
+    team     qb_name        status         pred    actual  line   p(over)
+     CHI Case Keenum WRONG_STARTER       250.02     268.0   NaN       NaN
+                                                  actual_qb: Tyson Bagent
+
+    every CHI passer in week 4:
+      Tyson Bagent  QB  34 att, 25 comp, 268 yds
+
+Step 99 logged, before kickoff: "Bagent carries 3 books on the passing line and
+5 on rushing while no book posted Keenum, so this is the week's most likely
+WRONG_STARTER."
+
+The call was right. Bagent started and threw 34 attempts for 268 yards, which
+cleared his 201.5 line (3 books) as an OVER by 66.5 yards.
+
+What this cost and what it means: the row grades WRONG_STARTER, so it is
+excluded from MAE and contributes no error. But we had the market signal, we
+documented it, and we declined to act on it because two internal sources
+(the leading-passer rule and the schedule designation) agreed on Keenum. Three
+books out of six were enough. The week-3 precedent cut the other way - there
+a 5- and 6-book signal overruled a STALE designation - and the distinction I
+drew (Keenum had just started, so the designation was not stale) turned out to
+be the wrong distinction. CHI has now produced a starter problem in four
+consecutive weeks and we have been wrong in two of them.
+
+5.2 TB - the SKIP behaved correctly, and the metric has a hole
+
+    TB rows in the week-4 QB grade file : 0    (absent entirely)
+    grade-file rows                     : 31
+    distinct teams                      : 31
+    'skip' appearing as a status        : False
+    status value counts                 : {GRADED: 29, WRONG_STARTER: 2}
+
+The SKIP worked exactly as designed end to end. TB was never written to the
+prediction log, so it is absent from the grade file too - it did not silently
+fall back to the schedule's quarterback, which is the specific failure the
+step-70 fix exists to prevent. This is the first live confirmation.
+
+HOW STARTER ACCURACY TREATS A SKIPPED TEAM - explicitly:
+
+    numerator   = GRADED rows               = 29
+    denominator = all rows in the LOG       = 31
+    reported    = 29/31 = 0.935
+
+TB is in NEITHER the numerator nor the denominator. The grader reads the
+prediction log, and TB is not in it, so a SKIP is INVISIBLE to starter accuracy
+rather than counted as a miss.
+
+That is a real weakness in the metric and it should be recorded now rather than
+discovered later. The denominator silently measures "of the teams we chose to
+price" instead of "of the league". A week with many SKIPs would look BETTER on
+this number, not worse, even though declining to predict is a form of failure.
+The honest league-wide figure for week 4 is 29/32 = 0.906, not 0.935.
+
+WHO ACTUALLY STARTED FOR TB:
+
+      Jalon Daniels  QB  27 att, 19 comp, 148 yds
+
+    TB's 2026 qb_matrix rows (leading passer per week):
+      wk1  Baker Mayfield  28 att, 216 yds
+      wk2  Baker Mayfield  34 att, 182 yds
+      wk3  Baker Mayfield  34 att, 217 yds
+      wk4  Jalon Daniels   27 att, 148 yds
+
+The six-book market was right and both our internal sources were wrong. Jalon
+Daniels started. The SKIP was therefore the correct decision on both counts:
+Mayfield would have graded WRONG_STARTER, and Daniels was genuinely
+unpredictable - zero qb_matrix rows, so every rolling feature would have been
+NaN and the no-history guard would have raised.
+
+For the record: his 148 yards came in UNDER the 170.0 line the books set.
+
+5.3 ISAIAH DAVIS - the history-vs-market disagreement: HISTORY WON
+
+    RECEIVING
+    team       player status  targets_l8  pred  actual  error  bucket   line  p(over)  O/U
+     NYJ Isaiah Davis GRADED       1.125  7.06     0.0  +7.06 p25-p50    9.5    0.358   OK
+
+    RUSHING
+    team       player status  carries_l8  pred    q50  actual  error     bucket  line  p(over)  O/U
+     NYJ Isaiah Davis GRADED        3.25 16.50  15.43     0.0 +16.50 below_q10  21.5    0.423   OK
+
+    his actual 2026 player_stats rows:
+      wk2 NYJ RB  0 targets, 0 receptions, 0 yds, 0 carries, 0 rush yds
+      wk3 NYJ RB  0 targets, 0 receptions, 0 yds, 0 carries, 0 rush yds
+      wk4 NYJ RB  0 targets, 0 receptions, 0 yds, 0 carries, 0 rush yds
+
+He played - status is GRADED, meaning he took offensive snaps - and recorded
+ZERO targets, ZERO carries and ZERO yards.
+
+Both our unders were correct. His targets_l8 of 1.125 and carries_l8 of 3.25,
+drawn from a 2025 wk17 as_of, described a deep-rotation back, and that is
+exactly what he still is. The books priced him at 9.5 receiving and 21.5
+rushing on five books each, implying a role he has never had in our data, and
+the thin history beat the market outright on both lines.
+
+Worth noting against the step-99 decision: the override was the right call
+procedurally (he was clearly expected to play, and real features beat no row)
+and the caveat I attached - "his history is thin, and the books disagree with
+it sharply" - was the correct read. The rushing row landing in below_q10
+reflects that even our low prediction had a floor above zero.
+
+5.4 RAHEIM SANDERS - our most confident over: CORRECT, but barely
+
+    team         player status  carries_l8  pred    q50  actual  error  bucket   line  p(over)  O/U
+     CLE Raheim Sanders GRADED       4.429 16.41  18.20     9.0  +7.41 q25-q50    5.5    0.711   OK
+
+9 rushing yards against a 5.5 line. The over cashed by 3.5 yards on a
+prediction of 16.41, so the side was right and the magnitude was not - we
+over-predicted by 7.4 yards on a 9-yard actual.
+
+All five week-4 rushing rows with prob_over >= 0.65:
+
+    team              player  carries_l8   pred    q50  actual   line  p(over)  O/U
+     CLE      Raheim Sanders       4.429  16.41  18.20     9.0    5.5    0.711   OK
+      GB      MarShawn Lloyd       7.250  34.78  39.05    13.0   23.5    0.692  WRONG
+     DEN           RJ Harvey       9.875  27.05  26.31    25.0   16.5    0.687   OK
+      NE Rhamondre Stevenson      12.000  38.84  44.88    47.0   31.0    0.679   OK
+     DET          Sione Vaki       1.875  16.97  20.13     0.0    9.5    0.653  WRONG
+
+Three of five correct. At a mean predicted probability of 0.684 that cohort
+"should" have gone 3.4 of 5, so this small group is in line - which is notable
+given the pooled picture in section 7, where the high bands have been
+under-realizing all season.
+
+5.5 JAYLEN WARREN - the widest estimator split: RIDGE WON
+
+    team        player status  carries_l8   pred    q50  actual   error    bucket  line  p(over)  O/U
+     PIT Jaylen Warren GRADED       12.75  69.82  57.02    93.0  -23.18   q75-q90  75.5    0.261  WRONG
+
+    Ridge headline : 69.82
+    quantile q50   : 57.02
+    split          : +12.80 yards
+    actual         : 93
+    Ridge error    : -23.18
+    q50 error      : -35.98   -> RIDGE WAS CLOSER
+
+The prob_over of 0.261 came entirely from the quantile side and was wrong; he
+went over 75.5 by 17.5 yards. The Ridge headline was 5.7 yards closer to the
+line than the quantile median, which is the practical cost of the hybrid: the
+number we SHOW and the number we PRICE disagreed, and the one we showed was
+the better one.
+
+Widest Ridge/q50 splits this week, and which estimator won:
+
+    team         player           pred     q50   split  actual  ridge_err  q50_err  winner
+     DET   Jahmyr Gibbs          77.68  101.40   23.72    46.0      31.68    55.40   Ridge
+     NYG Patrick Ricard           0.11   21.05   20.94     0.0       0.11    21.05   Ridge
+     MIA      DJ Herman           0.64   19.48   18.83     0.0       0.64    19.48   Ridge
+      NE Reggie Gilliam           2.35   19.16   16.82     0.0       2.35    19.16   Ridge
+     DAL  Hunter Luepke           6.14   22.43   16.28     0.0       6.14    22.43   Ridge
+     MIN   Max Bredeson           6.08   22.29   16.21     0.0       6.08    22.29   Ridge
+     PHI    Tank Bigsby          18.65    2.60   16.06    55.0      36.35    52.40   Ridge
+      NO   CJ Donaldson           7.59   23.45   15.86    18.0      10.41     5.45   q50
+
+Ridge won 7 of the 8 widest splits, and the mechanism is visible: five of those
+eight are blocking fullbacks and depth backs who recorded zero yards, where the
+quantile model assigned a median of 19-22 yards and the Ridge said 0-6. The
+quantile models have no way to express "this player will not touch the ball",
+and that is also what drives below_q10 to 23.9% in section 4.3.
+
+Across all 88 graded rows:
+
+    Ridge closer on 48, q50 closer on 40
+    MAE Ridge 17.33    MAE q50 19.07
+
+The calibrated Ridge headline is the better point estimate by 1.74 yards of
+MAE. The quantile models remain the only source of the distribution and
+prob_over, so this is not an argument for discarding them - but it does mean
+the distribution is being generated by the weaker of the two estimators, and
+that is directly relevant to the threshold decision.
+
+5.6 TUTEN - HE CROSSED THE FLOOR
+
+    team         player status  carries_l8  pred    q50  actual   error    bucket  line  p(over)  O/U
+     JAX Bhayshul Tuten GRADED       7.875 52.47  49.04    73.0  -20.53   q75-q90  53.5    0.448  WRONG
+
+Week 4: 17 carries, 73 rushing yards. Our under on a 53.5 line lost by 19.5
+yards - the third straight week we have been under on him and wrong.
+
+    2026 rows (carries_l8 = pre-game shifted value):
+      wk1  JAX vs CLE  15 carries,  66 yds   carries_l3  3.333  carries_l8 5.750
+      wk2  JAX vs DEN  13 carries,  65 yds   carries_l3  8.000  carries_l8 7.125
+      wk3  JAX vs NE   15 carries,  73 yds   carries_l3 10.667  carries_l8 6.875
+      wk4  JAX vs CIN  17 carries,  73 yds   carries_l3 14.333  carries_l8 7.875
+
+    last 8 carries through wk4 : [2, 1, 5, 4, 15, 13, 15, 17]
+    carries_l8 WEEK 5 will use : 9.0000
+    floor 8.0 -> CROSSED FOR WEEK 5? YES
+
+After five weeks of lag, the prop-slice selector finally agrees with reality.
+The exact sequence of carries_l8 values the board used was 5.750, 7.125, 6.875,
+7.875, and now 9.000 - note it went DOWN in week 3 despite two double-digit
+games, because a 15-carry 2025 game rolled off the back of the window at the
+same time.
+
+He will enter the week-5 prop slice for the first time, which means his errors
+start counting toward the rushing prop-slice MAE from now on. Over the four
+weeks he was excluded he averaged 15 carries and 69 yards a game.
+
+5.7 SLAYTON - DID_NOT_PLAY, third straight week
+
+    team         player position       status  targets_l8   pred  line   as_of
+     IND Darius Slayton       WR DID_NOT_PLAY         5.0  44.30   NaN  2025 wk18
+
+    his 2026 player_stats rows: NONE - still no 2026 snap
+
+    grade history this season:
+      wk1  NYG  DID_NOT_PLAY  pred 44.42
+      wk3  NYG  DID_NOT_PLAY  pred 42.23
+      wk4  IND  DID_NOT_PLAY  pred 44.30
+
+Three graded weeks, three DID_NOT_PLAY, zero snaps all season. The team
+assignment is now correct - the latest_team refresh moved him from NYG to IND
+without manual intervention - but he has produced three unpriced, ungraded rows
+and will keep doing so until either he plays or he drops out of the 4-game
+roster window. His 2025 wk18 as_of is now 9 months old.
+
+
+6. WEEK-OVER-WEEK CONTEXT
+--------------------------------------------------------------------------------
+
+           scope  games  points   ppg  pass_att  pass_yds  yds_att
+        2026 wk1     16     791 49.44       995      7225     7.26
+        2026 wk2     16     647 40.44      1019      7315     7.18
+        2026 wk3     16     756 47.25      1104      7660     6.94
+        2026 wk4     16     764 47.75      1098      7827     7.13
+  2021-25 wks1-4    320   14406 45.02      1069      7559     7.07
+2021-25 wk4 only     80    3736 46.70      1030      7423     7.20
+
+(An all-weeks 2021-25 average is omitted as a volume comparator because
+dividing by the number of (season, week) groups includes playoff weeks with
+1-6 games, which understates the per-regular-week attempt count. The wks1-4
+and wk4-only rows are the valid baselines.)
+
+Week 4: 764 points, 47.75 ppg, 1,098 pass attempts, 7,827 passing yards.
+That is 2.73 ppg and 29 attempts above the 2021-25 weeks 1-4 baseline, and
+7,827 passing yards is the highest single-week total of the 2026 season.
+
+The four 2026 weeks average 46.22 ppg against a 45.02 baseline, so the season
+continues to run slightly hot, with week 2 (40.44) the only week below the
+historical norm.
+
+THE ATTEMPT EXPLANATION HOLDS FOR WEEK 1 BUT DOES NOT EXTEND TO WEEK 4:
+
+    wk1: attempts   995   QB bias  +17.60   MAE  69.64   n=32
+    wk3: attempts  1104   QB bias   +0.89   MAE  44.03   n=30
+    wk4: attempts  1098   QB bias   -6.90   MAE  63.18   n=29
+
+Week 1 remains cleanly explained: a scoring record set on 995 attempts, 7%
+below the baseline, against a model calibrated on ~1,069-attempt weeks, which
+produced a large positive bias.
+
+Weeks 3 and 4 have effectively IDENTICAL attempt volume - 1,104 and 1,098, a
+0.5% difference - yet the bias moved 7.8 points and MAE rose 19 yards. So
+volume explains the week-1 anomaly and explains nothing about week 4. Week 4's
+degradation is a dispersion story, not a level story: the quarterback bucket
+distribution put 10 of 29 rows in the outer tails with zero in p10-p25, and
+yards per attempt (7.13) was close to baseline (7.07). Individual games broke
+hard in both directions rather than the league shifting.
+
+2026 week 4 game totals:
+
+    away  pts  home  pts  total
+     ATL   45    NO   24     69
+     DAL   34   HOU   30     64
+     ARI   24   NYG   36     60
+     DET   26   CAR   32     58
+      KC   30    LV   27     57
+      NE   29   BUF   26     55
+     LAC   23   SEA   30     53
+     PIT   24   CLE   27     51
+      LA   24   PHI   20     44
+     IND   30   WAS   13     43
+     TEN   18   BAL   24     42
+     JAX   22   CIN   17     39
+     DEN   14    SF   24     38
+     NYJ   12   CHI   23     35
+      GB   17    TB   14     31
+     MIA   10   MIN   15     25
+
+    top 6 = 363 of 764 = 47.5%   (wk1 52.0%, wk3 48.9%)
+    game totals: min 25, max 69, sd 12.51
+
+Scoring concentration has declined every week (52.0% -> 48.9% -> 47.5%) and
+dispersion is the lowest of the three graded weeks (sd 12.51 against week 3's
+13.91). The league-level distribution is flattening while our player-level
+errors widened - further evidence that week 4's QB problem was not an
+environment effect.
+
+
+7. DASHBOARD EVALUATION - BOTH TABS, THREE GRADED WEEKS
+--------------------------------------------------------------------------------
+graded weeks available: [1, 3, 4]       (week 2 has no predictions)
+
+7.1 SEASON SUMMARY
+
+    market         weeks   rows  graded  slice n     MAE    bias         O/U    rate   avail
+    QB passing         3     95      91       91   59.14    4.28       46-45   50.5%   0.958
+    Receiving          3   1187     923      400   24.37   -1.43     227-217   51.1%   0.809
+    RB rushing         3    313     242      118   25.37   -3.91       59-77   43.4%   0.829
+
+    pooled over/under: 332-339 (49.5%) n=671
+    The 2-graded-week n WARNING has cleared at the season level.
+
+7.2 WEEK OVER WEEK
+
+    QB PASSING
+      wk   rows  graded  slice n     MAE     bias       O/U    rate         avail
+       1     32      32       32   69.64    17.60     14-18   43.8%   32/32=1.000
+       3     32      30       30   44.03     0.89     17-13   56.7%   30/32=0.938
+       4     31      29       29   63.18    -6.90     15-14   51.7%   29/31=0.935
+
+    RECEIVING
+       1    356     268      133   23.01     3.05     77-74   51.0%   268/340=0.788
+       3    421     329      132   23.22    -3.07     63-69   47.7%   329/403=0.816
+       4    410     326      135   26.85    -4.23     87-74   54.0%   326/398=0.819
+
+    RB RUSHING
+       1     94      68       38   28.01    -3.93     17-22   43.6%     68/88=0.773
+       3    112      86       43   24.47    -3.65     13-26   33.3%    86/102=0.843
+       4    107      88       37   23.69    -4.18     29-29   50.0%    88/102=0.863
+
+Receiving availability and rushing availability have improved monotonically.
+Rushing MAE has improved monotonically. QB is non-monotonic and currently
+worse than its own week-3 figure.
+
+7.3 RECEIVING INTERVAL CALIBRATION - FIRST TABLE TO CLEAR THE n WARNING
+
+    [CUMULATIVE QUANTILE BUCKETS - prop slice only]  n=400   ties split: 0
+    bucket        weight  observed  expected  deviation   +/-2SE   verdict
+    below_p10       44.0     11.0%     10.0%      +1.0%     3.1%   within noise
+    p10-p25         58.0     14.5%     15.0%      -0.5%     3.5%   within noise
+    p25-p50         93.0     23.2%     25.0%      -1.7%     4.2%   within noise
+    p50-p75         99.0     24.8%     25.0%      -0.3%     4.3%   within noise
+    p75-p90         62.0     15.5%     15.0%      +0.5%     3.6%   within noise
+    above_p90       44.0     11.0%     10.0%      +1.0%     3.1%   within noise
+
+Six of six within +/-2SE at n=400, worst deviation 1.7pp, and the n<300
+warning has cleared. This is the first interval-calibration table on the page
+to be both well-calibrated AND adequately powered. The receiving distribution
+(position x prediction-conditional sigma + z-pool) is working on live data.
+
+QB buckets at n=91 are now reasonable too (worst deviation 5.1pp on p75-p90),
+a marked improvement on the two-week reading where p10-p25 sat 10.8pp high.
+Rushing at n=118 still shows below_q10 light (-2.4pp) cumulatively even though
+week 4 alone was 23.9% - the weeks are pulling against each other.
+
+7.4 THE POOLED prob_over BAND PATTERN - IT PERSISTS AND STRENGTHENED
+
+    POOLED ACROSS ALL THREE MARKETS  n=671
+          band     n  predicted  realized      gap   +/-2SE
+       0.0-0.1     2       9.1%     50.0%   +40.9%      n/a   thin
+       0.1-0.2     2      10.6%    100.0%   +89.4%      n/a   thin
+       0.2-0.3    28      26.7%     57.1%   +30.5%    18.7%   OUTSIDE
+       0.3-0.4   124      35.3%     46.8%   +11.4%     9.0%   OUTSIDE
+       0.4-0.5   229      45.3%     52.4%    +7.1%     6.6%   OUTSIDE
+       0.5-0.6   201      55.1%     49.8%    -5.3%     7.1%   within
+       0.6-0.7    73      63.4%     47.9%   -15.5%    11.7%   OUTSIDE
+       0.7-0.8    10      73.4%     80.0%    +6.6%      n/a   thin
+       0.8-0.9     1      85.3%      0.0%   -85.3%      n/a   thin
+       0.9-1.0     1      92.3%    100.0%    +7.7%      n/a   thin
+
+The pattern held with a third week added and got stronger, not weaker:
+
+    - 4 of 5 populated bands are now OUTSIDE +/-2SE, up from 3 of 5.
+    - The 0.4-0.5 band newly crossed the threshold (+7.1% against 6.6% SE).
+    - n grew from 423 to 671 and the gaps barely moved, which is what a real
+      effect looks like rather than noise averaging out.
+    - The shape is still monotone: low bands over-realize, high bands
+      under-realize, with the crossover right around 0.5.
+
+Fitting the shrinkage directly, realized - 0.5 = k * (predicted - 0.5):
+
+    all graded rows with a line   n=671   k = 0.047   95% CI [-0.288, 0.383]
+    prop-slice rows only          n=526   k = 0.024   95% CI [-0.373, 0.421]
+
+    per market (prop slice):
+      qb    n= 91   k = +0.207   mean prob_over 0.546   realized over-rate 0.528
+      recv  n=340   k = +0.056   mean prob_over 0.473   realized over-rate 0.527
+      rush  n= 95   k = -0.123   mean prob_over 0.463   realized over-rate 0.463
+
+k = 1 would be perfect calibration. The point estimate is near ZERO in both
+populations, and the confidence interval EXCLUDES 1 in both. A predicted edge
+of 10 percentage points above 0.50 has realized as roughly 0.2-0.5 points.
+
+Stated plainly and without any betting framing: prob_over, as currently
+constructed, carries little or no measurable information about which side of
+the line the result falls on. The intervals are well calibrated for receiving
+(section 7.3) while the side-picking is not, which is a consistent pair of
+findings - knowing the correct spread of outcomes around a prediction does not
+imply the prediction is on the right side of a sharp market line.
+
+Three caveats that matter for how much weight this carries:
+
+    1. The CI is wide. k could be as high as 0.38-0.42. The data rule out
+       well-calibrated probabilities; they do not establish exactly zero.
+    2. n=671 spans three weeks, and rows within a week share one league-wide
+       game environment, so effective n is materially smaller than 671.
+    3. Week 1 was priced with the OLD residual pool and Ridge; weeks 3 and 4
+       use the step-96 rebuilds. The probability layer is not constant across
+       the season (see the 2026-09-22 comparability note), so pooling all
+       three weeks mixes two probability constructions. Week 2 has no
+       predictions, so the boundary falls cleanly between weeks 1 and 3.
+
+There is also a small level bias independent of the shape: mean prob_over
+0.479 against a realized over-rate 0.508, so we lean under by about 3
+percentage points overall.
+
+This is the threshold-decision signal and it is now the clearest measurement
+on the page. It is reported here as a measurement only; no threshold is
+proposed, no edge column exists anywhere on the evaluation page, and nothing
+in the system flags a bet.
+
+
+8. WHAT BROKE
+--------------------------------------------------------------------------------
+Nothing broke in this run.
+
+    - The qb_matrix reconciliation guard passed silently.
+    - The snapshot diff was purely additive with zero drift on all three
+      matrices - the first fully clean diff of the cadence.
+    - Both label-vocabulary audits reported no unknown synonyms.
+    - All three graders completed without --force and wrote their grade files.
+    - The step-99 raw-docstring fix held: no SyntaxWarning above the VERDICT
+      block.
+
+Two pre-existing issues found earlier remain open and are restated so they are
+not lost:
+
+    1. STARTER ACCURACY IGNORES SKIPPED TEAMS (found this run, section 5.2).
+       A SKIP leaves the team out of both numerator and denominator, so
+       declining to predict improves the metric. Week 4 reads 29/31 = 0.935
+       where the league-wide figure is 29/32 = 0.906.
+
+    2. THE QB PREDICTION LOG HAS NO as_of COLUMN (found step 99).
+       Receiving and rushing logs carry it; the QB log stops at
+       calibrator_offset / line / prob_over / generated_at_utc. The QB
+       stale-form cohort therefore cannot be read off the saved log and has to
+       be reconstructed by re-resolving starters.
+
+Neither was fixed during a grading run.
+
+
+================================================================================
+SUMMARY OF OUTCOMES AGAINST PRE-REGISTERED CALLS
+================================================================================
+  CHI most likely WRONG_STARTER          CALL CORRECT - Bagent started
+  TB SKIP behaves correctly in grading   CONFIRMED - absent from log entirely
+  TB actual starter                      Jalon Daniels (the 6-book signal)
+  Isaiah Davis history vs market         HISTORY WON - 0 targets, 0 carries
+  Raheim Sanders most confident over     CORRECT - 9 yds vs 5.5 line
+  Jaylen Warren widest estimator split   RIDGE WON - and Ridge wins overall
+  Tuten crossing the 8.0 floor           CROSSED - carries_l8 = 9.000 for wk5
+  Slayton third straight DID_NOT_PLAY    CONFIRMED - zero 2026 snaps
+================================================================================

@@ -1,4 +1,4 @@
-"""Diff the current feature matrices and raw layer against a dated snapshot.
+r"""Diff the current feature matrices and raw layer against a dated snapshot.
 
 Step 4 of the Tuesday cadence (RUNBOOK §2). The snapshot is taken BEFORE
 re-ingesting; this compares what is on disk now against it, so the weekly

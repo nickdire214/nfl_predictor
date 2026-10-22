@@ -1,7 +1,7 @@
 """Step 21 chain test: saved odds snapshot -> consensus -> overrides -> run_week.
 
-Loads the game-lines snapshot saved in Step 20, re-fetches events (free
-endpoint) to recover event_id -> (season, week, team) matches, builds
+Loads the game-lines snapshot saved in Step 20, loads a PINNED events snapshot (step 106; no API call) to recover
+event_id -> (season, week, team) matches, builds
 consensus lines and line_overrides for 2026 week 1, then runs run_week
 with label="june_test" so the output doesn't collide with real weekly logs.
 
@@ -19,18 +19,24 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.ingestion.odds import (
     consensus_game_lines,
-    fetch_events,
     lines_to_overrides,
     match_events_to_schedule,
 )
 from src.models.predict import run_week
 
 LINES_PATH = PROJECT_ROOT / "data" / "raw" / "odds" / "game_lines_2026wk1_test_2026-06-11.parquet"
+EVENTS_PATH = PROJECT_ROOT / "data" / "raw" / "odds" / "events_2026wk1wk2_pinned.parquet"
 
 lines_df = pd.read_parquet(LINES_PATH)
 print(f"Loaded {len(lines_df)} lines rows from {LINES_PATH.name}")
 
-events_df = fetch_events()
+# Step 106: pinned to a saved snapshot instead of the live fetch_events().
+# fetch_events() returns only UPCOMING events, so once week 1 was played the
+# feed stopped containing it and the step-75 week guard correctly raised. The
+# fixture is rebuilt from saved props_raw payloads by
+# scripts/build_events_fixture.py (zero API credits) and spans 2026 weeks 1-2,
+# so lines_to_overrides still filters 32 -> 16 exactly as it did live.
+events_df = pd.read_parquet(EVENTS_PATH)
 matched = match_events_to_schedule(events_df)
 
 consensus_df = consensus_game_lines(lines_df)
