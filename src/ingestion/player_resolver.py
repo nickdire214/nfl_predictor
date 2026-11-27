@@ -7,6 +7,12 @@ the full players crosswalk. Resolution is team-scoped and exact-normalized
 first, then a bounded fuzzy fallback; anything ambiguous or low-confidence
 returns "unresolved" (and is logged) rather than guessing a gsis_id.
 
+Each pool row carries TWO matchable names (step 129): the roster name from
+player_stats and players.parquet's `display_name` for the same gsis_id, which
+nflverse sometimes spells differently. A book name is scored against both and
+the better match wins. Ambiguity is judged on distinct gsis_id throughout, so
+one player's two names can never compete with each other. See attach_aliases.
+
 Ready to drop into the August prop pull: feed it (book_name, team, line)
 rows via resolve_prop_lines.
 """
@@ -17,6 +23,7 @@ from difflib import SequenceMatcher
 import pandas as pd
 
 from src.features.receiving import build_receiving_prediction_features
+from src.ingestion._common import RAW_DATA_DIR
 
 # Suffix tokens stripped during normalization (after punctuation removal).
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
@@ -72,7 +79,59 @@ def build_candidate_pool(season, week):
     pool = pd.concat([recv, qb[["gsis_id", "name", "position", "team"]]], ignore_index=True)
     pool = pool.dropna(subset=["gsis_id", "name", "team"]).drop_duplicates(subset=["gsis_id", "team"])
     pool["norm"] = pool["name"].apply(normalize_name)
-    return pool.reset_index(drop=True)
+    return attach_aliases(pool).reset_index(drop=True)
+
+
+def attach_aliases(pool):
+    """Add players.parquet's `display_name` as a second matchable name (step 129).
+
+    The pool's `name` comes from the receiving roster, i.e. player_stats'
+    `player` field. players.parquet carries its own `display_name` for the same
+    gsis_id, and THE TWO NFLVERSE SOURCES SOMETIMES DISAGREE: 00-0037157 is
+    "Zonovan Knight" in one and "Bam Knight" in the other, so a book pricing
+    "Bam Knight" scored 0.667 against the only name the resolver could see and
+    was correctly refused (row 76). Carrying both names lets a book name be
+    scored against either.
+
+    `norm_alias` is blank when the alias normalizes to the same string as the
+    primary name, so it only ever carries NEW information. Measured over the
+    2026 season that is 1 to 2 rows per weekly pool of 330 to 410.
+
+    This CANNOT introduce an ambiguity, and that is tested rather than assumed:
+    both names belong to the same gsis_id, so matching on either identifies one
+    player, and a replay over weeks 2-11 found 0 cross-row collisions (no row's
+    alias equals another row's primary name or alias within a team). Ambiguity
+    downstream is judged on DISTINCT gsis_id for the same reason -- a row
+    matching on both of its own names is one candidate, not two.
+    """
+    out = pool.copy()
+    try:
+        players = pd.read_parquet(RAW_DATA_DIR / "players.parquet")
+    except Exception:                                          # noqa: BLE001
+        # No crosswalk available: behave exactly as before the alias existed.
+        out["alias"] = None
+        out["norm_alias"] = ""
+        return out
+
+    alias = (players.dropna(subset=["gsis_id", "display_name"])
+             .drop_duplicates("gsis_id")
+             .set_index("gsis_id")["display_name"])
+    out["alias"] = out["gsis_id"].map(alias)
+    out["norm_alias"] = out["alias"].apply(normalize_name)
+    out.loc[out["norm_alias"] == out["norm"], "norm_alias"] = ""
+    return out
+
+
+def _name_scores(nb, row):
+    """(best score, which name produced it) for a book name against one pool row."""
+    s_primary = SequenceMatcher(None, nb, row["norm"]).ratio()
+    alias_norm = row.get("norm_alias", "")
+    if not alias_norm:
+        return s_primary, "primary"
+    s_alias = SequenceMatcher(None, nb, alias_norm).ratio()
+    if s_alias > s_primary:
+        return s_alias, "alias"
+    return s_primary, "primary"
 
 
 def resolve_player(book_name, team, candidate_pool):
@@ -94,24 +153,32 @@ def resolve_player(book_name, team, candidate_pool):
     if scoped.empty or not nb:
         return {"gsis_id": None, "name": None, "method": "unresolved", "score": None, "candidates": []}
 
-    # (a) exact normalized match
-    exact = scoped[scoped["norm"] == nb]
-    if len(exact) == 1:
+    # (a) exact normalized match, on the primary name OR the alias
+    if "norm_alias" in scoped.columns:
+        hit = (scoped["norm"] == nb) | ((scoped["norm_alias"] != "") & (scoped["norm_alias"] == nb))
+    else:
+        hit = scoped["norm"] == nb
+    exact = scoped[hit]
+    # Ambiguity is judged on DISTINCT gsis_id: a row matching on both of its own
+    # names is one candidate, not two.
+    if len(exact) and exact["gsis_id"].nunique() == 1:
         row = exact.iloc[0]
         return {"gsis_id": row["gsis_id"], "name": row["name"], "method": "exact", "score": 1.0, "candidates": []}
     if len(exact) > 1:
         cands = [(r["name"], 1.0) for _, r in exact.iterrows()]
         return {"gsis_id": None, "name": None, "method": "unresolved", "score": 1.0, "candidates": cands}
 
-    # (b) bounded fuzzy fallback
+    # (b) bounded fuzzy fallback — best of (primary, alias) per candidate row
     scored = sorted(
-        ((SequenceMatcher(None, nb, r["norm"]).ratio(), r["name"], r["gsis_id"]) for _, r in scoped.iterrows()),
+        ((*_name_scores(nb, r), r["name"], r["gsis_id"]) for _, r in scoped.iterrows()),
         key=lambda t: t[0],
         reverse=True,
     )
-    best_score, best_name, best_gsis = scored[0]
-    second_score = scored[1][0] if len(scored) > 1 else 0.0
-    top_candidates = [(name, round(score, 3)) for score, name, _ in scored[:3]]
+    best_score, _best_via, best_name, best_gsis = scored[0]
+    # The runner-up must be a DIFFERENT player, so the margin test cannot be
+    # tripped by one player's two names scoring closely against each other.
+    second_score = next((s for s, _v, _n, g in scored[1:] if g != best_gsis), 0.0)
+    top_candidates = [(name, round(score, 3)) for score, _via, name, _g in scored[:3]]
 
     if best_score >= FUZZY_THRESHOLD and (best_score - second_score) >= FUZZY_MARGIN:
         return {"gsis_id": best_gsis, "name": best_name, "method": "fuzzy", "score": best_score, "candidates": top_candidates}

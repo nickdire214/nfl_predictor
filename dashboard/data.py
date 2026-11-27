@@ -300,8 +300,134 @@ def qb_starters(season, week):
 
 # ---------------------------------------------------------------- staleness
 
+QB_WINDOW_GAMES = 8   # matches the _l8 roller in src/features/rolling.py
+
+
+def qb_window_composition(markets_data):
+    """QB board rows whose _l8 window is NOT entirely their own team's games.
+
+    THIS REPLACES `as_of < 2026` AS THE QB STALENESS MEASURE (step 118,
+    2026-11-18). The old measure could never have worked here for two
+    independent reasons: the QB canonical logs carry **no as_of column at all**,
+    so `staleness_rows` skips the QB market outright; and even where as_of is
+    available it reads the *vintage* of a quarterback's last start, which says
+    nothing about **whose offence** those starts describe.
+
+    The 2026 week-10 board made the gap concrete. Four rows were boarded with a
+    foreign _l8 window and every one of them read as perfectly fresh: MIN Kirk
+    Cousins 0 of 8 own-team games, SEA Drew Lock 3 of 8, NYG J.J. McCarthy 2 of
+    8, ARI Gardner Minshew 2 of 8. All four had team-games-out of 0 and an as_of
+    inside the current season, so no diagnostic we ran could see them.
+
+    `team_games_out` (how long since HE last started) and window composition
+    (how much of his form is THIS team's) are different questions and can point
+    opposite ways: Cousins started the immediately prior week for another club,
+    making him maximally fresh and maximally foreign at the same time. Both are
+    worth reporting; only this one survives the absence of as_of.
+
+    Returns rows most-foreign-first. An empty list means every boarded
+    quarterback's window is entirely his current team's games.
+
+    PROVENANCE IS NOT RECENCY (step 131). `own_share` and `foreign_teams`
+    answer *whose offence* the window describes and are BLIND TO WHEN -- an
+    8/8 own-team window from two seasons ago scores 1.000, identically to one
+    from the last eight weeks. The vintage columns added here (`window_span`,
+    `last_start`, `team_games_since`) carry the other axis. See
+    `qb_window_vintage`, which reports both for every boarded quarterback.
+    """
+    rows = []
+    blob = markets_data.get("qb")
+    if not blob or blob["df"].empty:
+        return rows
+    for row in _qb_window_rows(markets_data):
+        if row["l8_own_team"] != row["l8_n"]:
+            rows.append(row)
+    return sorted(rows, key=lambda x: (x["own_share"], x["l8_own_team"]))
+
+
+def qb_window_vintage(markets_data):
+    """Every boarded quarterback's window, on BOTH axes, stalest first.
+
+    `qb_window_composition` reports provenance and returns only the rows whose
+    window is partly another team's. This reports all of them and adds the
+    recency the provenance measure cannot see:
+
+      window_span       the season range the eight starts come from
+      last_start        season and week of the most recent window start
+      team_games_since  team-games the BOARDED team has played since it
+
+    MOTIVATING CASE, 2026 week 12: IND Anthony Richardson, 8/8 own-team,
+    own_share 1.000, foreign [] -- and all eight starts from 2024, his most
+    recent being 2024 wk16. On the provenance measure he is indistinguishable
+    from a quarterback who started the last eight games for this same team.
+    This is the same blind spot that `as_of < 2026` had, rotated one axis:
+    that measure saw vintage and was blind to provenance, this one sees
+    provenance and is blind to vintage.
+
+    NO COMPOSITE SCORE AND NO THRESHOLD. The two axes are reported side by
+    side and left to accumulate as a cohort, exactly as the foreign-window
+    rows did before anything was concluded from them.
+    """
+    rows = _qb_window_rows(markets_data)
+    return sorted(rows, key=lambda x: (-x["team_games_since"], x["own_share"]))
+
+
+def _qb_window_rows(markets_data):
+    """Shared row builder for the two window reports."""
+    rows = []
+    blob = markets_data.get("qb")
+    if not blob or blob["df"].empty:
+        return rows
+    df = blob["df"]
+    cfg = MARKETS["qb"]
+    try:
+        qbm = pd.read_parquet(FEATURES_DIR / "qb_matrix.parquet")
+    except Exception:                                          # noqa: BLE001
+        return rows
+
+    for _, r in df.iterrows():
+        season, week = int(r["season"]), int(r["week"])
+        before = ((qbm["season"] < season)
+                  | ((qbm["season"] == season) & (qbm["week"] < week)))
+        prior = qbm[(qbm["qb_id"] == r[cfg["id_col"]]) & before]
+        if prior.empty:
+            continue
+        window = prior.sort_values(["season", "week"]).tail(QB_WINDOW_GAMES)
+        own = int((window["team"] == r["team"]).sum())
+        n = len(window)
+        last = window.iloc[-1]
+        ls, lw = int(last["season"]), int(last["week"])
+        # team-games the BOARDED team has played since his most recent start
+        after_last = ((qbm["season"] > ls)
+                      | ((qbm["season"] == ls) & (qbm["week"] > lw)))
+        since = int(len(qbm[(qbm["team"] == r["team"]) & after_last & before]))
+        seasons = sorted({int(s) for s in window["season"]})
+        span = (str(seasons[0]) if len(seasons) == 1
+                else f"{seasons[0]}-{seasons[-1]}")
+        rows.append({
+            "player": r.get(cfg["name_col"]),
+            "team": r.get("team"),
+            "l8_own_team": own,
+            "l8_n": n,
+            "own_share": round(own / n, 3),
+            "foreign_teams": sorted(set(window.loc[window["team"] != r["team"],
+                                                   "team"])),
+            "n_prior": len(prior),
+            "window_span": span,
+            "last_start": f"{ls} wk{lw:02d}",
+            "team_games_since": since,
+            "form_as_of": f"{ls} wk{lw:02d}",
+            "prediction": round(float(r[cfg["pred_col"]]), 1),
+        })
+    return rows
+
+
 def staleness_rows(markets_data, sequences):
-    """Rows carrying as_of, oldest first, with games-back where computable."""
+    """Rows carrying as_of, oldest first, with games-back where computable.
+
+    The QB market is skipped here by construction -- its logs carry no as_of
+    column -- and is covered by `qb_window_composition` instead (step 118).
+    """
     rows = []
     for key, blob in markets_data.items():
         df, cfg = blob["df"], MARKETS[key]

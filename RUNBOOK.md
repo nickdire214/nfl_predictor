@@ -61,11 +61,19 @@ venv\Scripts\python.exe scripts\diff_snapshot.py --date YYYY-MM-DD
 REM 4b. Artifact staleness audit — exits 1 on an undocumented rebuild (step 109)
 venv\Scripts\python.exe scripts\check_artifact_staleness.py
 
+REM 4c. Quantify any drift the diff found, and update the ledger (step 113)
+venv\Scripts\python.exe scripts\drift_ledger.py --date YYYY-MM-DD
+venv\Scripts\python.exe scripts\drift_ledger.py --ledger
+
 REM 5. Grade the completed week (all three markets) — LAST, see note below
 REM     PRE-SEASON: skip — there is nothing to grade before week 1 is played.
 venv\Scripts\python.exe -m src.models.evaluate           --season YYYY --week N
 venv\Scripts\python.exe -m src.models.evaluate_receiving --season YYYY --week N
 venv\Scripts\python.exe -m src.models.evaluate_rushing   --season YYYY --week N
+
+REM 4d. Refresh the §4.1 band figures from the new grades (step 128).
+REM     Numbered 4d, placed here: it READS what step 5 just wrote.
+venv\Scripts\python.exe scripts\refresh_band_figures.py --season YYYY
 ```
 
 **Why grading is LAST, and must not be moved back to first (corrected
@@ -96,6 +104,55 @@ compares by natural key rather than row count (a count cannot tell 10 added from
 15 added and 5 dropped), reports which season/week the added rows belong to, and
 checks every shared row for value drift. Read its VERDICT block before doing
 anything downstream.
+
+**Step 4c, and why it exists (added 2026-11-04, step 113).** `scripts/diff_snapshot.py`
+answers *did anything drift*; `scripts/drift_ledger.py` answers *how much, in what, and
+what does it do to the features the model actually reads*. For each drifted raw column it
+reports rows affected, mean and max absolute change, whether the column is a
+**FEATURE_COLS parent** (i.e. whether its `_l3`/`_l8`/`_std` derivatives are model inputs),
+and the implied forward effect on an 8-game window — the per-row change divided by the
+window length. `--ledger` reconstructs the whole series by diffing adjacent full snapshots,
+which bracket exactly one rebuild each, because a snapshot is taken before its own run's
+ingest and nothing in the Wednesday sequence touches a matrix.
+
+Two reasons this is not decoration. First, the *week-8* drift could not be cleared the way
+the week-7 one was: every drifted raw column was a FEATURE_COLS parent, so safety had to be
+established by sweeping the 70 rolling columns directly rather than by reasoning about
+parents. The sweep is now a printed number instead of an ad-hoc check. Second, "third
+consecutive week of drift" turned out to be wrong when checked — it was two, because the
+week-6 grading run was clean. `--ledger` makes that a looked-up fact rather than a
+remembered one.
+
+**Step 4d, and why a living reference needs a refresh step (added 2026-11-24,
+step 128).** §4.1 holds the three settled constraints the edge-threshold work
+opens at, and every figure in it is a *pooled reading over the graded weeks*.
+That makes it correct when written and progressively wrong afterwards: the
+0.6–0.7 band moved from n=186 / gap −0.1569 to n=207 / gap −0.1520 in a single
+week, and both band-test values changed (omnibus 5.3446 on 8 df → 5.4960 on 9,
+Cochran–Armitage 0.5273 → 0.1716). Left alone for a season it would still *look*
+authoritative while being badly wrong, which is §4.1's own failure mode in a new
+form — the section exists so settled measurements are not rediscovered, and a
+stale settled measurement is worse than none.
+
+`scripts/refresh_band_figures.py` recomputes the pooled band table, both test
+statistics, and the week count, and rewrites exactly those numbers in §4.1
+in place. It changes **nothing else** in the section: the three constraints, the
+interpretation, the two reporting bars and the weather and thin-form items are
+untouched. It runs **after** step 5, because it reads the grades that step 5
+writes. §4.1 carries a `Last refreshed` line; if it disagrees with the graded
+weeks, the figures are stale and must be recomputed before being quoted.
+
+Two defects in this step as first written, recorded because of where they
+were. It was added **above** step 5 carrying the comment `run AFTER step 5`,
+and its command line was left **commented out** so it did not match the form
+of every other step in the block. Both are the same failure this step exists
+to prevent, one level up: a correctness requirement enforced by a comment
+rather than by position is a reference that looks authoritative and is wrong
+the first time someone copy-pastes the block, and a commented-out command in a
+list of live commands silently does nothing. The step that guards §4.1 against
+drifting into confident wrongness had itself been written that way. Fixed
+2026-11-24: the command is live and the step sits after step 5's three
+graders, where its ordering requirement is structural instead of advisory.
 
 **Step 4b, and why it exists (added 2026-10-22, step 109).** `scripts/check_artifact_staleness.py`
 compares every `models/` artifact mtime against a ledger of the DECISIONS row that
@@ -172,11 +229,15 @@ venv\Scripts\python.exe scripts\build_rushing_prob_artifacts.py
 
 ### Wednesday — game lines, then props, then predict
 
-Three stages. Game lines feed `line_overrides` (game-script features); player
-props feed the runners' `lines=` parameter (`prob_over`). They are separate pulls
-with very different costs — see §2.1.
+Three stages, preceded by one free local capture. Game lines feed
+`line_overrides` (game-script features); player props feed the runners' `lines=`
+parameter (`prob_over`). They are separate pulls with very different costs — see
+§2.1.
 
 ```
+REM 0. Record the nflverse QB designation BEFORE kickoff (free, local; from wk10)
+venv\Scripts\python.exe scripts\capture_designations.py --season YYYY --week N
+
 REM 1. Game lines: events + spreads/totals (2 credits per snapshot)
 venv\Scripts\python.exe -m src.ingestion.odds
 
@@ -186,15 +247,76 @@ REM 3. If skipping props, predict without prob_over:
 venv\Scripts\python.exe -m src.models.predict           --season YYYY --week N
 venv\Scripts\python.exe -m src.models.predict_receiving --season YYYY --week N
 venv\Scripts\python.exe -m src.models.predict_rushing   --season YYYY --week N
+
+REM 4. PIN THE INPUTS, in the same step as the runners (step 121)
+venv\Scripts\python.exe scripts\pin_canonical_inputs.py --season YYYY --week N --pull-date YYYY-MM-DD
 ```
 
-> ⚠ **`-m src.ingestion.odds` is a test harness, not a general weekly command.**
-> Its `main()` hardcodes the snapshot label `2026wk1_test_{today}` and hardcodes a
-> 2026-week-1 filter in its summary. It fetches events and game lines correctly
-> for any week, but the saved filename and the printed summary will be wrong/
-> misleading outside 2026 wk1. Either call `fetch_game_lines(snapshot_label)`
-> directly with a correct label, or fix `main()` to take `--season/--week`.
-> Flagged 2026-08-27; not yet fixed.
+**Step 4, and why the outputs alone were not enough (added 2026-11-18, step 121).**
+The prediction logs are immutable; their *inputs* were not. The 2026 week-11 logs
+were written at 15:40-15:41 from `resolved_props_2026_w11_2026-11-18.parquet`, and
+at 16:24 a diagnostic re-ran the resolve driver to check an unrelated change to a
+report annotation — which **rewrote that artifact**. Its pre-rewrite bytes had
+never been hashed, so "the content is identical" became an assertion that can
+never be checked. In that instance it was almost certainly true (all 163 lines the
+logs consumed reproduce exactly from the current table), but *almost certainly* is
+not the standard the immutability rule exists to provide.
+
+`scripts/pin_canonical_inputs.py` writes `{season}_w{NN}_input_manifest.json`
+beside the logs, recording size, mtime and sha256 for every input the write
+consumed — resolved and consensus props, game lines, the matched-events table,
+both override CSVs, and all three feature matrices — plus the three outputs.
+Missing inputs are recorded as **absent** rather than skipped, so a manifest is
+never silently partial. Re-pinning an existing manifest is **refused**: it is as
+immutable as the logs it describes. `--verify` re-hashes and reports drift, which
+is what makes a later rewrite *detectable* rather than arguable, and it
+distinguishes "content changed" from "rewritten, same content".
+
+> A diagnostic re-run must never be able to silently alter an input to an
+> immutable log. Weeks before 11 have no manifest; that gap is expected.
+
+> **`-m src.ingestion.odds` takes `--season`/`--week` (fixed 2026-11-25, step 130).**
+> It saves to `game_lines_{season}wk{week}_open.parquet`, which is exactly the
+> name the input manifest looks for, and its summary filters on the requested
+> week. With neither flag it **derives** the target week as the earliest matched
+> scheduled week, i.e. the one about to be played; `--label` overrides the name
+> entirely for non-canonical runs.
+>
+> Previously `main()` hardcoded the label `2026wk1_test_{today}` and a
+> 2026-week-1 summary filter, flagged 2026-08-27 and left unfixed because a
+> hand-rename was cosmetic. **The manifest changed that cost**: an input pinned
+> by filename is either there under the right name or is recorded as *absent*,
+> so the mislabel decided whether the week's game lines were pinned at all. See
+> the 2026-11-25 DECISIONS row.
+
+**Step 0, and why it is first (added 2026-11-11, step 116).**
+`scripts/capture_designations.py` writes one dated CSV per week recording each
+team's `home_qb_name`/`away_qb_name` designation **as it reads at pull time**,
+beside the starter `resolve_starters` names, with an `agrees` flag.
+
+It runs first because it is free, reads only local files, and must happen before
+kickoff. **nflverse back-fills the designation columns with the actual starter
+after a game is played**, so reading them afterwards measures almost nothing: in
+2026 week 9 the designation scored 30 of 30 against actuals, which is close to a
+tautology. Through week 9 we held exactly **n=3** genuinely pre-game observations
+(wk09 SEA / CLE / PHI), and only because they surfaced incidentally from a bug.
+Week 10's capture alone added **5 pre-game disagreements**, so the series
+overtakes the accidental sample in its first week.
+
+The script **refuses (exit 1)** to capture a week already present in
+`player_stats.parquet`, and refuses to overwrite an existing capture. A
+back-filled row would silently poison the one series the file exists to create,
+and a poisoned row is worse than a missing one because it reads as evidence.
+`--series` grades every pre-game capture against the actual leading passer from
+`qb_matrix` once the week has been played, and reports the **disagreement rows
+only** — weeks where the designation and the rule name the same quarterback carry
+no information in either direction.
+
+> **This is a recorded observation, not a rule input.** Nothing it writes is read
+> by `resolve_starters`, by the row-53 override rule, or by any model. **Row 53 is
+> untouched.** The point is to make "should the designation be a rule input"
+> answerable later from pre-registered data rather than from memory. Do not act on
+> the series until the disagreement count is meaningful; see DECISIONS.
 
 ---
 
@@ -276,8 +398,26 @@ through the unchanged team-scoped `resolve_player`, then arbitrates:
 **Always read the resolution report.** The two failure methods mean different
 things and need different responses:
 
-- **`unresolved`** — we could not find the player. Usually a rookie (no NFL
-  history, so structurally absent from the board) or a roster gap. Check §5.
+- **`unresolved` — split it by position. These are two different failure modes
+  and only one of them is a roster question.**
+- **An unresolved `player_pass_yds` name is a row-53 override candidate, not a
+  roster gap.** `build_candidate_pool` admits exactly **one quarterback per team**,
+  and that quarterback is by construction the one `resolve_starters` names — so a
+  book-priced backup has no candidate to match and *can only ever* appear as
+  `unresolved`. This is the **canonical detection channel for clauses 1 and 2**;
+  the resolved table's clause-1/2 count is a tautology and is always zero
+  (DECISIONS row 64). **Procedure:** take each distinct `book_name`, look it up in
+  `players.parquet` filtered to `position == "QB"`, count its prior `qb_matrix`
+  starts before `(season, week)`, then **clause 1 at ≥ 1** or **clause 2 at 0**.
+- **An unresolved skill-market name is the roster question §5 already describes**
+  — a rookie with no NFL history, or a `ROSTER_WINDOW_GAMES` window gap. Check §5.
+- **The pool is not being changed.** One QB per team is correct for a market
+  predicted one row per team and keyed by team; admitting backups would manufacture
+  exactly the `ambiguous_both_teams` class the resolver exists to refuse.
+- **Why this earns the space:** the blind spot fired **twice from the same
+  mechanism** before it was named — week-8 BAL (five books on Lamar Jackson) and
+  week-9 SEA (four books on Drew Lock) — and both runs first reported it as "no QB
+  line at all", which was true of our board and false of the market.
 - **`ambiguous_both_teams`** — two equally good matches, one on each side of the
   game. This needs a **human decision**, not a retry.
 
@@ -314,6 +454,81 @@ until ~4–6 weeks of live calibration data exist, then **frozen** for the seaso
   useful edge. A gap that would be actionable in the QB market is noise here.
 - Receiving and QB prop-slice errors are materially smaller, so a common
   threshold across all three markets would systematically over-bet rushing.
+
+### 4.1 Three constraints that are already known, so they are not rediscovered here
+
+These are settled measurements waiting for the threshold question, not open
+problems. Each narrows what a threshold can be keyed on.
+
+1. **`prob_over` is trustworthy only between roughly 0.4 and 0.6.** Pooled over
+   2026 graded weeks 1–11 (ten weeks), n=1,803, the band table shows **compression
+   toward 0.5 at both extremes**: the 0.2–0.3 band realizes 0.578 against 0.268
+   predicted and 0.3–0.4 realizes 0.463 against 0.357 (both above, outside ±2SE),
+   while 0.6–0.7 realizes 0.483 against 0.635 (below, outside ±2SE). The two
+   middle bands, holding 1,196 of 1,803 rows, are well calibrated (0.4–0.5 gap
+   +0.020, 0.5–0.6 gap −0.018, both inside ±2SE). **A threshold keyed on a
+   confident `prob_over` is keyed on the part of the distribution that is wrong.**
+
+   **Every figure here is the POOLED weeks 1–11 reading**, which is the canonical
+   one. Weekly readings for the same band are *not* alternative figures for it and
+   must not be quoted against it — they aggregate to it exactly (0.6–0.7: weekly
+   n sums to 207 = pooled n, n-weighted realized 0.4831 = pooled 0.4831).
+
+   **The weekly series carries no resolving power and must not be read as a trend
+   in either direction.** Three measurements, on the 0.6–0.7 band:
+   - All ten weekly ±2SE intervals contain the pooled gap of −0.152; **none is
+     distinguishable from it.** The narrowest weekly 2SE is ±0.181 (week 4, n=30)
+     against a pooled ±0.069, because a weekly cell holds 12–30 rows.
+   - **Omnibus dispersion test** of the ten realized rates against a constant
+     0.4831, each week weighted by its own binomial variance under that null:
+     **χ² = 5.4960 on 9 df** (χ²/df = 0.61, p for over-dispersion 0.789). The
+     observed dispersion is **below its expectation**, so **no excess
+     week-to-week variation is present in the data** — which is sufficient to
+     retire the trend reading. It is **not** a finding of under-dispersion
+     either: p(under-dispersion) is 0.2109. And with only ten weekly cells the
+     test has **limited power against modest over-dispersion** (simulated at
+     these cell sizes, a true week-to-week rate sd of 0.05 is detected 3% of the
+     time and 0.10 only 19%), so this retires the reading on the data in hand
+     rather than ruling out a small effect.
+   - **Cochran–Armitage trend test** (the canonical 1-df test for a
+     *directional* claim, score = week number): **χ² = 0.1716 on 1 df**,
+     z = −0.41, two-sided p 0.679. It partitions the omnibus test exactly
+     (5.4960 = 0.1716 + 5.3244 on 1 + 8 df), so the two tests cannot disagree
+     about the total evidence.
+   - Predicted values range only **0.629 to 0.645** across the ten weeks (sd
+     0.0048) against a realized range of 0.375 to 0.591. **Band composition is
+     stable**, so the realized-rate movement is sampling noise, not a changing
+     mix of rows.
+
+   **The pooled gap is the finding; the per-week ordering is not one.** An
+   ordering of weekly cells is reportable only if the omnibus test's
+   over-dispersion p is **below 0.01**; a *directional* claim only if
+   Cochran–Armitage's p is **below 0.01**. Neither clears on ten weeks (0.789
+   and 0.679). See the 2026-11-18 DECISIONS rows retiring the "weeks 9 and 10
+   are the two worst back to back" reading and setting both bars, and the
+   2026-11-24 row recording that week 11 came in at −0.109 — the best since
+   week 8 — so that sentence would have been contradicted within one week.
+
+   > **These figures are refreshed every Tuesday** as part of §2 step 4d. If
+   > the week count below does not match the graded weeks, the refresh was
+   > skipped and the numbers are stale — recompute before quoting them.
+   > **Last refreshed: 2026-11-24, graded weeks 1–11 (ten weeks).**
+2. **Every forward-looking QB prediction carries a fixed +6.7575 yards** from the
+   `temp=70` / `wind=0` serve-time fill (see the 2026-11-11 and 2026-11-18
+   DECISIONS rows). It is a property of the fitted coefficients and the fill, not
+   an inference, so it survived both of its supporting observations failing.
+   **Subtract it before reading a QB edge.** On the week-11 board it moved the mean
+   edge from +8.60 to +1.85 and flipped four rows' sign.
+3. **The thin-form finding, if its criterion fires, is about a cohort mean and
+   carries essentially no power for an individual row.** Model 1 R² is 0.0064 and
+   Model 2's 0.0005, with a residual sd of ~72.6 against a thin-cohort mean signed
+   error of +50.90 — **0.70 sd of bias against the dispersion it sits in.** So a
+   thin-form flag is a reason to widen or skip, never a reason to size up, and it
+   cannot be converted into a per-row correction term.
+
+All three say the same kind of thing: **the quantities that look most actionable
+are the ones measurement has already constrained.** Read them before proposing a
+threshold rule, not after.
 
 ---
 

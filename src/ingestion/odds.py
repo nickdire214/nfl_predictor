@@ -5,6 +5,7 @@ matches events to nflverse schedules, and persists raw bulk snapshots as
 parquet in data/raw/odds/. The API key is read from .env and never printed.
 """
 
+import argparse
 import json
 import os
 from datetime import date, datetime, timezone
@@ -488,7 +489,45 @@ def lines_to_overrides(consensus_df, matched_events, season, week):
     return overrides
 
 
-def main():
+def _target_week(matched, season=None, week=None):
+    """The (season, week) this snapshot is for.
+
+    Explicit --season/--week win. Otherwise it is derived from the matched
+    events: the EARLIEST scheduled (season, week) present, which is the week
+    about to be played. Deriving it rather than defaulting to a constant is the
+    point -- see the step-130 note in RUNBOOK section 3.
+    """
+    if season is not None and week is not None:
+        return int(season), int(week)
+    if matched is None or matched.empty or "season" not in matched.columns:
+        raise SystemExit(
+            "cannot derive the target week from the matched events; "
+            "pass --season and --week explicitly"
+        )
+    m = matched.dropna(subset=["season", "week"])
+    if m.empty:
+        raise SystemExit(
+            "no matched event carries a season/week; pass --season and --week"
+        )
+    s, w = sorted({(int(a), int(b)) for a, b in zip(m["season"], m["week"])})[0]
+    return (int(season) if season is not None else s,
+            int(week) if week is not None else w)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        description="Fetch events + a bulk game-lines snapshot for one week."
+    )
+    ap.add_argument("--season", type=int, default=None)
+    ap.add_argument("--week", type=int, default=None)
+    ap.add_argument(
+        "--label", default=None,
+        help="override the snapshot label entirely (for non-canonical runs); "
+             "the default is {season}wk{week}_open, which is the name the "
+             "input manifest looks for.",
+    )
+    args = ap.parse_args(argv)
+
     schedules = pd.read_parquet(RAW_DATA_DIR / "schedules.parquet")
     _assert_team_map_valid(schedules)
 
@@ -497,7 +536,9 @@ def main():
 
     matched = match_events_to_schedule(events_df)
 
-    snapshot_label = f"2026wk1_test_{date.today().isoformat()}"
+    season, week = _target_week(matched, args.season, args.week)
+    snapshot_label = args.label or f"{season}wk{week}_open"
+    print(f"\ntarget week: {season} wk{week}   snapshot label: {snapshot_label}")
     lines_df = fetch_game_lines(snapshot_label)
 
     print("\n" + "=" * 60)
@@ -517,16 +558,18 @@ def main():
     print(f"lines parsed: {n_lines} rows, {n_events_with_lines} unique events, {n_books} unique bookmakers")
 
     if "season" in matched.columns:
-        week1 = matched[(matched["season"] == 2026) & (matched["week"] == 1)]
-        week1_lines = lines_df.merge(week1[["event_id", "season", "week"]], on="event_id", how="inner")
+        target = matched[(matched["season"] == season) & (matched["week"] == week)]
+        target_lines = lines_df.merge(target[["event_id", "season", "week"]], on="event_id", how="inner")
     else:
-        week1_lines = lines_df.iloc[0:0]
+        target_lines = lines_df.iloc[0:0]
 
-    print("\nSample week-1 lines (up to 5 rows):")
-    if week1_lines.empty:
-        print("  (none — no week-1 lines posted/matched yet)")
+    print(f"\n{season} wk{week}: {target_lines['event_id'].nunique() if len(target_lines) else 0}"
+          f" of {len(target)} scheduled events carry lines")
+    print(f"Sample {season} wk{week} lines (up to 5 rows):")
+    if target_lines.empty:
+        print(f"  (none — no {season} wk{week} lines posted/matched yet)")
     else:
-        print(week1_lines[["event_id", "bookmaker", "home_team", "away_team", "spread_home", "total"]]
+        print(target_lines[["event_id", "bookmaker", "home_team", "away_team", "spread_home", "total"]]
               .head(5).to_string(index=False))
 
 
