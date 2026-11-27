@@ -1,14 +1,48 @@
 /venv/
-/data/
-/models/
 .env
 __pycache__/
 *.pyc
 .vscode/
 
+# --- data and models: exclude the CONTENTS, keep the directory skeleton ---
+#
+# A gitignore pattern CANNOT re-include a file whose parent directory is
+# excluded: git never descends into an excluded directory, so the negation is
+# never consulted. The previous form was
+#
+#     /data/
+#     !/data/raw/.gitkeep
+#
+# and `git check-ignore -v data/raw/.gitkeep` reported `/data/` as the matching
+# rule -- every negation below it was a no-op and the skeleton was never
+# tracked. Matching `/data/**` instead leaves the directories themselves
+# un-excluded, so the negations take effect.
+#
+# The skeleton covers every directory the pipeline writes to, enumerated from
+# the code rather than from memory:
+#   data/raw/              RAW_DATA_DIR      src/ingestion/_common.py:11
+#   data/raw/odds/         ODDS_DATA_DIR     src/ingestion/odds.py:221,269
+#   data/features/         FEATURES_DIR      src/features/engineer.py:514 et al
+#   data/predictions/      PREDICTIONS_DIR   src/models/predict.py:358 et al
+#   models/                MODELS_DIR        src/models/train.py:100 et al
+#   data/_feature_backups/ created by hand in RUNBOOK section 2 step 1
+#
+# Anything else under these trees stays ignored, so no parquet, json, csv or
+# npy artifact becomes trackable by adding a directory to the list.
+/data/**
+/models/**
+
+!/data/raw/
 !/data/raw/.gitkeep
+!/data/raw/odds/
+!/data/raw/odds/.gitkeep
+!/data/features/
 !/data/features/.gitkeep
+!/data/predictions/
 !/data/predictions/.gitkeep
+!/data/_feature_backups/
+!/data/_feature_backups/.gitkeep
+!/models/
 !/models/.gitkeep
 
 DECISIONS.md

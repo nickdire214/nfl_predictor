@@ -23,6 +23,33 @@ API_KEY = os.getenv("ODDS_API_KEY")
 BASE_URL = "https://api.the-odds-api.com/v4"
 SPORT_KEY = "americanfootball_nfl"
 
+_NO_KEY_MESSAGE = (
+    # ASCII hyphen, not an em dash: this is a Windows-first project and cmd.exe
+    # renders a non-cp1252 dash as a replacement glyph, which is a poor look for
+    # the one message whose entire job is to be read and acted on.
+    "ODDS_API_KEY is not set - copy .env.example to .env and add your key"
+)
+
+
+def _require_api_key():
+    """Fail with the remedy BEFORE sending a keyless request (step 132).
+
+    Without this, an ABSENT key and a WRONG key are indistinguishable: both
+    produce a bare `401 Client Error: Unauthorized` from raise_for_status, so a
+    newcomer who skipped `copy .env.example .env` reasonably concludes their
+    key was rejected rather than never sent.
+
+    DELIBERATELY NOT AT MODULE LEVEL. A module-level raise would break
+    `python -c "import src.ingestion.odds"` -- a standing acceptance criterion
+    for a fresh clone -- and would also break every importer of this module's
+    PURE functions, which never touch the API: consensus_game_lines,
+    lines_to_overrides, consensus_prop_lines and parse_event_props are all
+    imported by diagnostics and by the prediction path. So the guard sits in
+    the three functions that actually make requests.
+    """
+    if not API_KEY:
+        raise RuntimeError(_NO_KEY_MESSAGE)
+
 ODDS_DATA_DIR = RAW_DATA_DIR / "odds"
 
 ET_ZONE = ZoneInfo("America/New_York")
@@ -80,6 +107,7 @@ def fetch_events():
     full names and mapped nflverse abbreviations, and gameday_et (the
     commence_time's date in America/New_York).
     """
+    _require_api_key()
     resp = requests.get(f"{BASE_URL}/sports/{SPORT_KEY}/events", params={"apiKey": API_KEY})
     resp.raise_for_status()
 
@@ -161,6 +189,7 @@ def fetch_game_lines(snapshot_label):
     data/raw/odds/game_lines_{snapshot_label}.parquet and prints the
     quota headers after the call.
     """
+    _require_api_key()
     resp = requests.get(
         f"{BASE_URL}/sports/{SPORT_KEY}/odds",
         params={
@@ -246,6 +275,7 @@ def fetch_event_props(event_id, markets, regions="us", save_raw=True):
 
     Returns (payload, headers) where headers carries the quota fields.
     """
+    _require_api_key()
     resp = requests.get(
         f"{BASE_URL}/sports/{SPORT_KEY}/events/{event_id}/odds",
         params={

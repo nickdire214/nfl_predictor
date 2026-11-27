@@ -1,7 +1,39 @@
-pandas
-numpy
-scikit-learn
-nflreadpy
-pyarrow
-requests
-python-dotenv
+# Direct dependencies, pinned.
+#
+# WHY THE VERSIONS ARE PINNED: scripts/test_*.py carry PINNED NUMERIC
+# ASSERTIONS that are library-version dependent. scripts/test_calibrate.py
+# asserts round(mae, 2) == 55.75 and bias == 3.67; the conditional-sigma and
+# quantile-regression tests pin further values. Those numbers come out of
+# scikit-learn's Ridge and scipy's statistics, so an unpinned install turns a
+# routine version bump into what looks like a real regression -- and the
+# standing rule is that a failing hard-assertion test is a real regression and
+# must not be edited to pass. THESE ARE THE VERSIONS THAT PRODUCE THE PINNED
+# ASSERTIONS. Verified against this venv on 2026-11-26: test_calibrate.py
+# passes.
+#
+# If a version is deliberately changed, re-run the scripts/test_*.py suite
+# first and give any moved assertion its own DECISIONS.md row, per the
+# "never edit a hard-assertion test to make it pass" rule in RUNBOOK section 3.
+#
+# Direct dependencies only -- deliberately NOT a `pip freeze`, which pins
+# transitive packages that rot faster than they help.
+#
+# Built and verified on Python 3.13.0.
+
+# data handling
+pandas==3.0.3
+numpy==2.4.6
+pyarrow==24.0.0          # parquet engine for pandas; not imported directly
+
+# modelling
+scikit-learn==1.9.0      # Ridge + StandardScaler; sets the pinned test values
+scipy==1.17.1            # stats in the diagnostics and in test_quantile_regression
+joblib==1.5.3            # model artifact persistence (train*.py, predict*.py)
+
+# data sources
+nflreadpy==0.1.5
+requests==2.34.2         # The Odds API client
+python-dotenv==1.2.2     # loads ODDS_API_KEY from .env
+
+# dashboard
+flask==3.1.3             # dashboard/app.py

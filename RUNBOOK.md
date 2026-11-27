@@ -469,6 +469,17 @@ problems. Each narrows what a threshold can be keyed on.
    +0.020, 0.5–0.6 gap −0.018, both inside ±2SE). **A threshold keyed on a
    confident `prob_over` is keyed on the part of the distribution that is wrong.**
 
+   **Caveat, measured 2026-11-26: every figure in this item is pooled across
+   all three markets, and the per-market split differs materially** — the
+   pooled table is substantially receiving's (1,160 of 1,803 rows, with the
+   same failing bands), rushing's 0.5–0.6 band fails its own interval at
+   −0.149 against ±0.105 and so puts a failure *inside* the span this
+   constraint calls trustworthy, and the QB low tail is too thin to have
+   tested the low-side claim at all (n=8 below 0.4, nothing below 0.3).
+   See the 2026-11-26 DECISIONS row for all four tables; what this
+   constraint becomes is a decision for the threshold session, not a
+   refresh, so the item is deliberately left otherwise unamended.
+
    **Every figure here is the POOLED weeks 1–11 reading**, which is the canonical
    one. Weekly readings for the same band are *not* alternative figures for it and
    must not be quoted against it — they aggregate to it exactly (0.6–0.7: weekly

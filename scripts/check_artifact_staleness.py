@@ -20,10 +20,23 @@ from pathlib import Path
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
 
+# WRITE-ONLY ARTIFACTS (annotated 2026-11-26, step 133). One entry below is
+# checked but LOADED BY NOTHING, so "all 6 artifacts ok" is five live checks and
+# one vacuous one. The entry stays -- its mtime is still the record of when
+# train.py last ran -- but the line must not be read as a guarantee about
+# something the model consumes. Same shape as staleness_rows covering two of
+# three markets while reading as a whole-board check.
+WRITE_ONLY = {
+    # written by src/models/train.py:101; read by nothing but this ledger.
+    # src/models/predict.py refits the QB point model INLINE on every run and
+    # loads only qb_residual_pool.npy, so this .pkl is never consumed.
+    "qb_passing_yards_ridge.pkl",
+}
+
 # artifact -> date of the DECISIONS row documenting its most recent rebuild
 ARTIFACT_LAST_LOGGED_REBUILD = {
-    "qb_passing_yards_ridge.pkl":    date(2026, 9, 22),   # row 51
-    "qb_residual_pool.npy":          date(2026, 9, 22),   # row 51
+    "qb_passing_yards_ridge.pkl":    date(2026, 9, 22),   # row 51  [WRITE-ONLY]
+    "qb_residual_pool.npy":          date(2026, 9, 22),   # row 51  (loaded: intervals/prob_over)
     "receiving_yards_ridge.pkl":     date(2026, 9, 7),    # row 59 (step 109, retroactive)
     "receiving_sigma_table.parquet": date(2026, 9, 7),    # row 59 (step 109, retroactive)
     "receiving_z_pool.npy":          date(2026, 9, 7),    # row 59 (step 109, retroactive)
@@ -43,8 +56,9 @@ def main(models_dir=MODELS_DIR, ledger=ARTIFACT_LAST_LOGGED_REBUILD):
             continue
         mt = date.fromtimestamp(p.stat().st_mtime)
         bad = mt > ledger[name]
+        tag = "  [write-only]" if name in WRITE_ONLY else ""
         print(f"{name:34s}{str(mt):>12s}{str(ledger[name]):>12s}   "
-              f"{'UNDOCUMENTED REBUILD' if bad else 'ok'}")
+              f"{'UNDOCUMENTED REBUILD' if bad else 'ok'}{tag}")
         if bad:
             stale.append(name)
     for name in unlisted:
@@ -54,6 +68,13 @@ def main(models_dir=MODELS_DIR, ledger=ARTIFACT_LAST_LOGGED_REBUILD):
               f"Log the rebuild in DECISIONS.md and bump the ledger.")
         return 1
     print(f"\nOK: all {len(ledger)} artifacts match their logged rebuild date.")
+    wo = sorted(WRITE_ONLY & set(ledger))
+    if wo:
+        print(f"     NOTE: {len(ledger) - len(wo)} of {len(ledger)} are LIVE checks. "
+              f"{', '.join(wo)} {'is' if len(wo) == 1 else 'are'} WRITE-ONLY:")
+        print("     checked, but loaded by nothing, so that line records when its "
+              "builder last ran")
+        print("     and is NOT a guarantee about anything the model consumes.")
     return 0
 
 
