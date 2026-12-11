@@ -422,6 +422,18 @@ def lines_to_overrides(consensus_df, matched_events, season, week):
     home favored). The Odds API's spread_home is the home team's
     handicap (home favorite = negative), so spread_line = -spread_home.
 
+    SIGN, WORKED (2026-12-02): a NEGATIVE spread_line means the AWAY team is
+    favoured, so the HOME team's implied total is BELOW half the total. This is
+    the OPPOSITE of the sportsbook habit of writing the favourite as "-7", and
+    reading it that way inverts every implied total you derive by hand --
+    (-7.0, 42.5) for CIN@CLE is CLE at 17.75, a touchdown DOG, not 24.75.
+        KC @ LA: spread_home=2.5 -> spread_line=-2.5, total_line=43.0,
+                 home_implied=20.25, away_implied=22.75, favorite=away
+    That example is exactly what the sanity check below prints -- but a caller
+    reading only the RETURN VALUE never sees printed output, which is how this
+    got read backwards once already. Prefer the board's `team_implied_total`
+    column, which is this conversion already applied, over re-deriving it.
+
     `season` and `week` are REQUIRED and the frame is filtered to them here.
 
     Why the function filters rather than trusting a pre-filtered frame: the

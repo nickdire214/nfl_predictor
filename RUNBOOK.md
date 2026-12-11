@@ -40,7 +40,16 @@ Snapshot, refresh, rebuild, diff, **then** grade. Grading is LAST. Read the
 note below before changing that order.
 
 ```
+REM 0. PRE-FLIGHT: verify EVERY pinned week, not just last week's (step 134).
+REM    Exits 1 on frozen drift or an unexplained board disagreement in ANY week.
+REM    Run it FIRST -- before the ingest, while the matrices still match what
+REM    was pinned, so rolling drift is zero and the output is quiet.
+REM    Also covers data\test_fixtures\ as a FROZEN manifest entry (from week 14 on).
+venv\Scripts\python.exe scripts\pin_canonical_inputs.py --season YYYY --verify-all
+
 REM 1. SNAPSHOT features AND raw BEFORE re-ingesting (see note below)
+REM    NAMING: taken BEFORE this week's ingest, so data\_feature_backups\D\ holds
+REM    the state the most recent rebuild BEFORE D produced, NOT D's own rebuild.
 mkdir data\_feature_backups\YYYY-MM-DD\features
 mkdir data\_feature_backups\YYYY-MM-DD\raw
 copy data\features\*.parquet data\_feature_backups\YYYY-MM-DD\features\
@@ -153,6 +162,66 @@ list of live commands silently does nothing. The step that guards §4.1 against
 drifting into confident wrongness had itself been written that way. Fixed
 2026-11-24: the command is live and the step sits after step 5's three
 graders, where its ordering requirement is structural instead of advisory.
+
+**The principle this step establishes (added 2026-12-02, after step 4d's first
+live run).** **§4.1 carries only figures step 4d maintains. Everything else
+points to a dated `DECISIONS.md` row.**
+
+Step 4d's first live run moved all 17 figures and advanced the stamp, exactly as
+intended — and in doing so it exposed a sentence it does *not* maintain. A
+per-market caveat added to item 1 on 2026-11-26 shipped with its own figures
+(a rushing band gap, a QB cell count) measured over ten graded weeks. One
+refresh later the item around those figures read eleven weeks while the caveat
+still read ten, and nothing in the file said so. **That is §4.1's own failure
+mode occurring inside the sentence added to warn about it**, which is the second
+time this step's subject matter has recurred one level up (the first being the
+`run AFTER step 5` comment above).
+
+The fix is a **principle, not another anchor**: adding the caveat's numbers to
+the refresher's substitution list would have worked and would have been wrong,
+because it grows the 17 anchors every time a sentence gains a figure, and each
+anchor is a uniqueness constraint that the refresher's refuse-to-partially-apply
+guarantee rests on. The caveat was rewritten with **no figures at all**, stating
+only the qualitative claim and citing the dated rows that hold the tables.
+
+**The asymmetry that makes this the right rule: a dated row going out of date is
+a historical record; a reference section going out of date is a trap.** A
+DECISIONS row is a claim about what was measured on a stated day and stays true
+forever. §4.1 is a claim about what is *currently* known, read by someone who
+wants a number they can use — so an unmaintained figure there is not merely old,
+it is actively misleading, and it is most misleading precisely where it looks
+most authoritative. Before adding any figure to §4.1, either make step 4d
+maintain it or move it to a dated row and cite that row.
+
+**Step 0, the pre-flight, and why it verifies EVERY week (added 2026-12-02,
+step 134).** The manifest check used to be pointed at the week just written,
+and only at that week. On 2026-11-25 appending the week-12 overrides put the
+**week-11** manifest into frozen drift, and **it survived a full week
+undetected** — not because the check was broken but because nothing ever ran it
+against week 11 again. A gate aimed only at the newest row is not a gate on the
+archive; it is a gate on the newest row. `--verify-all` walks every
+`{season}_w*_input_manifest.json`, prints one line per week with its
+frozen/rolling/rewritten/unverifiable/unexplained counts, and **exits 1 if any
+week shows frozen drift or an unexplained board disagreement.** It costs a few
+hashes per week.
+
+**Run it before the ingest.** After step 2 the three feature matrices have
+moved, so every pinned week reports three rolling-drift entries — expected, but
+it turns a quiet check into a wall of noise, which is how a check stops being
+read. Before the ingest the whole table should be zeros apart from
+`unverifiable`.
+
+**`unverifiable` is a third outcome, not a pass and not a failure.** The two
+override CSVs are cumulative and append-only, keyed by `(season, week)`. Through
+week 13 they were pinned as **whole-file** hashes, so those entries can never be
+hash-verified again — the file has legitimately grown. From **week 14** the
+manifest pins the **week slice** instead, which is what `resolve_starters` and
+`_apply_roster_override` actually read. Error semantics are unchanged: a sliced
+entry stays `frozen`, and editing, deleting or reordering that week's own rows
+still fails. For weeks 11–13 the check that still works is the **override
+content check**, which re-runs `resolve_starters` against the live CSV and
+compares its answer to the `qb_name` the immutable log recorded — weaker than a
+hash, QB-market only, and the strongest thing still available there.
 
 **Step 4b, and why it exists (added 2026-10-22, step 109).** `scripts/check_artifact_staleness.py`
 compares every `models/` artifact mtime against a ledger of the DECISIONS row that
@@ -461,61 +530,66 @@ These are settled measurements waiting for the threshold question, not open
 problems. Each narrows what a threshold can be keyed on.
 
 1. **`prob_over` is trustworthy only between roughly 0.4 and 0.6.** Pooled over
-   2026 graded weeks 1–11 (ten weeks), n=1,803, the band table shows **compression
-   toward 0.5 at both extremes**: the 0.2–0.3 band realizes 0.578 against 0.268
-   predicted and 0.3–0.4 realizes 0.463 against 0.357 (both above, outside ±2SE),
-   while 0.6–0.7 realizes 0.483 against 0.635 (below, outside ±2SE). The two
-   middle bands, holding 1,196 of 1,803 rows, are well calibrated (0.4–0.5 gap
-   +0.020, 0.5–0.6 gap −0.018, both inside ±2SE). **A threshold keyed on a
+   2026 graded weeks 1–13 (twelve weeks), n=2,168, the band table shows **compression
+   toward 0.5 at both extremes**: the 0.2–0.3 band realizes 0.534 against 0.268
+   predicted and 0.3–0.4 realizes 0.467 against 0.358 (both above, outside ±2SE),
+   while 0.6–0.7 realizes 0.480 against 0.637 (below, outside ±2SE). The two
+   middle bands, holding 1,457 of 2,168 rows, are well calibrated (0.4–0.5 gap
+   +0.035, 0.5–0.6 gap −0.013, both inside ±2SE). **A threshold keyed on a
    confident `prob_over` is keyed on the part of the distribution that is wrong.**
 
-   **Caveat, measured 2026-11-26: every figure in this item is pooled across
-   all three markets, and the per-market split differs materially** — the
-   pooled table is substantially receiving's (1,160 of 1,803 rows, with the
-   same failing bands), rushing's 0.5–0.6 band fails its own interval at
-   −0.149 against ±0.105 and so puts a failure *inside* the span this
-   constraint calls trustworthy, and the QB low tail is too thin to have
-   tested the low-side claim at all (n=8 below 0.4, nothing below 0.3).
-   See the 2026-11-26 DECISIONS row for all four tables; what this
-   constraint becomes is a decision for the threshold session, not a
+   **Caveat: every figure in this item is pooled across all three markets, and
+   the per-market split differs materially.** The pooled table is substantially
+   receiving's — both by row count and by which bands fail. **Rushing fails
+   inside the span this constraint calls trustworthy.** The QB low tail is too
+   thin to have tested the low-side claim at all, and its lowest bands are
+   *empty* rather than merely thin, which is a structural property of the QB
+   pipeline and not a sampling shortfall. **See the two 2026-11-26 DECISIONS
+   rows** — the first carries all four band tables and the per-market verdicts,
+   the second corrects the low-band reading to one about statistical power — and
+   note that neither is maintained by step 4d, so read them as of their date.
+   What this constraint becomes is a decision for the threshold session, not a
    refresh, so the item is deliberately left otherwise unamended.
 
-   **Every figure here is the POOLED weeks 1–11 reading**, which is the canonical
+   This caveat deliberately carries **no figures of its own**; see the
+   `Last refreshed` note below and §2 step 4d for why.
+
+   **Every figure here is the POOLED weeks 1–13 reading**, which is the canonical
    one. Weekly readings for the same band are *not* alternative figures for it and
    must not be quoted against it — they aggregate to it exactly (0.6–0.7: weekly
-   n sums to 207 = pooled n, n-weighted realized 0.4831 = pooled 0.4831).
+   n sums to 250 = pooled n, n-weighted realized 0.4800 = pooled 0.4800).
 
    **The weekly series carries no resolving power and must not be read as a trend
    in either direction.** Three measurements, on the 0.6–0.7 band:
-   - All ten weekly ±2SE intervals contain the pooled gap of −0.152; **none is
+   - All twelve weekly ±2SE intervals contain the pooled gap of −0.157; **none is
      distinguishable from it.** The narrowest weekly 2SE is ±0.181 (week 4, n=30)
-     against a pooled ±0.069, because a weekly cell holds 12–30 rows.
-   - **Omnibus dispersion test** of the ten realized rates against a constant
-     0.4831, each week weighted by its own binomial variance under that null:
-     **χ² = 5.4960 on 9 df** (χ²/df = 0.61, p for over-dispersion 0.789). The
+     against a pooled ±0.063, because a weekly cell holds 12–30 rows.
+   - **Omnibus dispersion test** of the twelve realized rates against a constant
+     0.4800, each week weighted by its own binomial variance under that null:
+     **χ² = 6.5591 on 11 df** (χ²/df = 0.60, p for over-dispersion 0.834). The
      observed dispersion is **below its expectation**, so **no excess
      week-to-week variation is present in the data** — which is sufficient to
      retire the trend reading. It is **not** a finding of under-dispersion
-     either: p(under-dispersion) is 0.2109. And with only ten weekly cells the
+     either: p(under-dispersion) is 0.1664. And with only twelve weekly cells the
      test has **limited power against modest over-dispersion** (simulated at
      these cell sizes, a true week-to-week rate sd of 0.05 is detected 3% of the
      time and 0.10 only 19%), so this retires the reading on the data in hand
      rather than ruling out a small effect.
    - **Cochran–Armitage trend test** (the canonical 1-df test for a
-     *directional* claim, score = week number): **χ² = 0.1716 on 1 df**,
-     z = −0.41, two-sided p 0.679. It partitions the omnibus test exactly
-     (5.4960 = 0.1716 + 5.3244 on 1 + 8 df), so the two tests cannot disagree
+     *directional* claim, score = week number): **χ² = 0.1586 on 1 df**,
+     z = −0.40, two-sided p 0.690. It partitions the omnibus test exactly
+     (6.5591 = 0.1586 + 6.4005 on 1 + 10 df), so the two tests cannot disagree
      about the total evidence.
-   - Predicted values range only **0.629 to 0.645** across the ten weeks (sd
-     0.0048) against a realized range of 0.375 to 0.591. **Band composition is
+   - Predicted values range only **0.629 to 0.653** across the twelve weeks (sd
+     0.0069) against a realized range of 0.375 to 0.591. **Band composition is
      stable**, so the realized-rate movement is sampling noise, not a changing
      mix of rows.
 
    **The pooled gap is the finding; the per-week ordering is not one.** An
    ordering of weekly cells is reportable only if the omnibus test's
    over-dispersion p is **below 0.01**; a *directional* claim only if
-   Cochran–Armitage's p is **below 0.01**. Neither clears on ten weeks (0.789
-   and 0.679). See the 2026-11-18 DECISIONS rows retiring the "weeks 9 and 10
+   Cochran–Armitage's p is **below 0.01**. Neither clears on twelve weeks (0.834
+   and 0.690). See the 2026-11-18 DECISIONS rows retiring the "weeks 9 and 10
    are the two worst back to back" reading and setting both bars, and the
    2026-11-24 row recording that week 11 came in at −0.109 — the best since
    week 8 — so that sentence would have been contradicted within one week.
@@ -523,7 +597,7 @@ problems. Each narrows what a threshold can be keyed on.
    > **These figures are refreshed every Tuesday** as part of §2 step 4d. If
    > the week count below does not match the graded weeks, the refresh was
    > skipped and the numbers are stale — recompute before quoting them.
-   > **Last refreshed: 2026-11-24, graded weeks 1–11 (ten weeks).**
+   > **Last refreshed: 2026-12-10, graded weeks 1–13 (twelve weeks).**
 2. **Every forward-looking QB prediction carries a fixed +6.7575 yards** from the
    `temp=70` / `wind=0` serve-time fill (see the 2026-11-11 and 2026-11-18
    DECISIONS rows). It is a property of the fitted coefficients and the fill, not

@@ -29,6 +29,20 @@ __pycache__/
 #
 # Anything else under these trees stays ignored, so no parquet, json, csv or
 # npy artifact becomes trackable by adding a directory to the list.
+#
+# ONE DELIBERATE EXCEPTION to that rule, negated at the bottom of this block:
+#   data/test_fixtures/qb_matrix_frozen_2026-12-02.parquet
+# It is committed TEST DATA, not a pipeline artifact. scripts/test_calibrate.py
+# (tier 1) asserts its sha256 before reading it, so without this file every
+# fresh clone fails the hard-assertion suite immediately. It is negated BY
+# NAME, not by directory or pattern, so a re-cut fixture stays ignored until
+# its own negation is added here. A RE-CUT IS THEREFORE THREE COORDINATED
+# EDITS: its DECISIONS.md row, FIXTURE_SHA256 in scripts/test_calibrate.py, and
+# a negation line in this file. A wrong or missing fixture is caught LOCALLY by
+# tier 1's existence and sha256 assertions; a fixture that exists locally but
+# FAILED TO SHIP (this line forgotten) passes locally and is caught ONLY by the
+# clone criteria. Changing this file is one of their re-run triggers -- see
+# DECISIONS.md 2026-12-11. Added 2026-12-11.
 /data/**
 /models/**
 
@@ -44,5 +58,7 @@ __pycache__/
 !/data/_feature_backups/.gitkeep
 !/models/
 !/models/.gitkeep
+!/data/test_fixtures/
+!/data/test_fixtures/qb_matrix_frozen_2026-12-02.parquet
 
 DECISIONS.md
