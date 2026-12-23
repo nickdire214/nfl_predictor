@@ -363,15 +363,25 @@ def consensus_prop_lines(props_df):
     two sides are priced independently and are not interchangeable).
 
     Returns columns: event_id, home_team, away_team, market, book_name,
-        line (median across all rows for the pair), n_books,
-        over_price / under_price (median per side), last_update (max).
+        line (PER-BOOK median -- see below), n_books,
+        over_price / under_price (median per side), last_update (max),
+        line_rowmedian (the all-rows median, kept as a cross-check).
 
-    The line is medianed across every (bookmaker, side) row for the pair --
-    Over and Under of the same prop share one line, so this is a median over
-    books, not a blend of two different quantities.
+    THE LINE IS THE PER-BOOK MEDIAN (canonical from 2026 week 13 per DECISIONS
+    rows 99 and 105; in this function from week 16 -- weeks 13-15 applied it in
+    a scratchpad driver, row 141). Each bookmaker's own median line is taken
+    first, then the median across bookmakers, so a book posting an alternate-
+    line LADDER counts once, at its centre, exactly as n_books counts it. The
+    previous form medianed every (bookmaker, side) row, which let one laddering
+    book dominate a figure that reports n_books as its authority; it agreed with
+    the per-book form on every historical row only because bovada's ladders
+    happen to be centred on its main line (row 105). That form is retained as
+    line_rowmedian, appended LAST -- the column order the week 13-15 canonical
+    files already carry -- so any divergence between the two is visible.
     """
     columns = ["event_id", "home_team", "away_team", "market", "book_name",
-               "line", "n_books", "over_price", "under_price", "last_update"]
+               "line", "n_books", "over_price", "under_price", "last_update",
+               "line_rowmedian"]
     if props_df.empty:
         return pd.DataFrame(columns=columns)
 
@@ -387,11 +397,12 @@ def consensus_prop_lines(props_df):
             "away_team": g["away_team"].iloc[0],
             "market": market,
             "book_name": book_name,
-            "line": g["line"].median(),
+            "line": g.groupby("bookmaker")["line"].median().median(),
             "n_books": g["bookmaker"].nunique(),
             "over_price": _side_price(g, "Over"),
             "under_price": _side_price(g, "Under"),
             "last_update": g["last_update"].max(),
+            "line_rowmedian": g["line"].median(),
         })
 
     return pd.DataFrame(records)[columns]

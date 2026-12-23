@@ -8,9 +8,22 @@ never hashed, so "the content is identical" became an assertion that can never b
 checked. The outputs were immutable; their input was not.
 
 A diagnostic re-run must never be able to silently alter an input to an immutable
-log. This writes a manifest beside the logs recording, for every input the write
-consumed, its size, mtime and sha256 AT WRITE TIME. Run it in the same step as
-the runners -- see RUNBOOK section 3.
+log. This writes a manifest beside the logs recording, for each input it pins,
+its size, mtime and sha256 AT WRITE TIME. Run it in the same step as the runners
+-- see RUNBOOK section 3.
+
+WHAT IS PINNED, AND WHAT IS NOT (corrected 2026-12-19; this docstring said
+"every input the write consumed", which was false). Pinned in every manifest:
+the resolved and consensus props, the game lines, the matched-events table, both
+override CSVs (week-sliced from week 14), the three feature matrices, and the
+test fixture (from week 14). NOT pinned through week 15, although the runners
+read them directly (runtime trace): data/raw/schedules.parquet,
+player_stats.parquet, players.parquet, snap_counts.parquet, and
+models/qb_residual_pool.npy, receiving_yards_ridge.pkl,
+receiving_sigma_table.parquet, receiving_z_pool.npy, rushing_quantile_models.pkl.
+From week 16 those nine are pinned as ROLLING (provenance, not a gate). Never
+pinned because never read at write time: injuries.parquet (matrix build only)
+and qb_passing_yards_ridge.pkl (loaded by nothing).
 
 `--verify` re-hashes and reports drift against a manifest already on disk, which
 is what makes a later rewrite detectable instead of arguable.
@@ -33,6 +46,39 @@ PRED = ROOT / "data" / "predictions"
 ODDS = ROOT / "data" / "raw" / "odds"
 FEAT = ROOT / "data" / "features"
 FIX = ROOT / "data" / "test_fixtures"
+RAW = ROOT / "data" / "raw"
+MODELS = ROOT / "models"
+
+# Raw-layer files and model artifacts the canonical write READS DIRECTLY, pinned
+# as ROLLING from week 16 (added 2026-12-19). Established by a runtime trace of
+# all three runners, not by reading names: build_prediction_features and
+# _compute_rolling_features read schedules and player_stats AT PREDICTION TIME
+# (the matrices train the model; the target week's features come from the raw
+# layer), players.parquet supplies names and the status/latest_team roster
+# filter, snap_counts the receiving/rushing roster window, and each runner loads
+# its model artifacts. Through week 15 none of the nine was pinned.
+#
+# ROLLING, not FROZEN, for both groups, for different reasons:
+#   raw    -- rewritten BY DESIGN every Tuesday and essentially never by
+#             accident: the opposite threat profile from the odds artifacts this
+#             file was built for. FROZEN would fail weekly on the normal case.
+#             The value is PROVENANCE: what did week N read when it decided,
+#             e.g., that a player was RSR.
+#   models -- frozen in spirit, but manifests are immutable, so a FROZEN pin
+#             would put every earlier week into permanent drift on the first
+#             legitimate rebuild, with no week-slice analogue for a .pkl to
+#             escape it. check_artifact_staleness.py already GATES model changes
+#             (exit 1 on an undocumented rebuild); the manifest's job here is
+#             provenance, and the hash also sees what that audit cannot -- it
+#             compares mtime to a hardcoded date, so a model edited in place or
+#             restored to its logged date passes it.
+# NOT read at write time, so deliberately absent: injuries.parquet (enters only
+# at matrix build) and qb_passing_yards_ridge.pkl (written, loaded by nothing).
+RAW_FILES = ("schedules.parquet", "player_stats.parquet", "players.parquet",
+             "snap_counts.parquet")
+MODEL_FILES = ("qb_residual_pool.npy", "receiving_yards_ridge.pkl",
+               "receiving_sigma_table.parquet", "receiving_z_pool.npy",
+               "rushing_quantile_models.pkl")
 
 # Committed test data pinned as FROZEN inputs (added 2026-12-02).
 # These are NOT consumed by a canonical write. They are here because
@@ -174,12 +220,20 @@ def input_class(name):
     # an informational line. Intent beats coincidence here.
     if name in FIXTURE_FILES:
         return FROZEN
+    # Raw-layer files and model artifacts are ROLLING EXPLICITLY (2026-12-19):
+    # none ends in "_matrix.parquet", so the fallback below would make every one
+    # FROZEN and fail every Tuesday. See RAW_FILES / MODEL_FILES above.
+    if name in RAW_FILES or name in MODEL_FILES:
+        return ROLLING
     return ROLLING if name.endswith("_matrix.parquet") else FROZEN
 
 
 def input_paths(season, week, pull_date):
-    """Everything a canonical write consumes. Missing entries are recorded as
-    absent rather than skipped, so a manifest is never silently partial."""
+    """The inputs a canonical write consumes, as far as this manifest covers them
+    -- from week 16 that is every file the three runners read (runtime trace,
+    2026-12-19); through week 15 it omitted the nine RAW_FILES and MODEL_FILES.
+    Missing entries are recorded as absent rather than skipped, so a manifest is
+    never silently partial."""
     w = f"{week:02d}"
     paths = {
         # the prop lines the runners pass as lines=
@@ -205,6 +259,13 @@ def input_paths(season, week, pull_date):
     # DECISIONS row, exactly like a re-pin.
     for name in FIXTURE_FILES:
         paths[name] = FIX / name
+    # Read directly by the runners; ROLLING (see RAW_FILES / MODEL_FILES). Older
+    # manifests lack these keys, and verify() skips a key the manifest never
+    # recorded -- so this is forward-only from week 16 by construction.
+    for name in RAW_FILES:
+        paths[name] = RAW / name
+    for name in MODEL_FILES:
+        paths[name] = MODELS / name
     return paths
 
 
@@ -297,8 +358,24 @@ def override_content_check(season, week, quiet=False):
     _, summ = resolve_starters(season, week)
     live = dict(zip(summ.team, summ.qb_name))
 
-    failures, unexplained = [], []
+    # SKIP rows (row-53 clause 2), fixed 2026-12-23. A SKIP row's intended
+    # effect is that its team is ABSENT from the log, so absence SATISFIES it,
+    # and presence FAILS it -- either the row was deleted/edited after the
+    # write, or the board bypassed it, which is step 70's bug exactly ("omitting
+    # a team from starters alone is NOT enough to keep it off the board"). This
+    # branch never ran before week 16: the only earlier SKIPs (weeks 4 and 10)
+    # predate the manifest, which starts at week 11.
+    def _is_skip(n):
+        return str(n).strip().upper() == "SKIP"
+
+    skipped = {t for t, n in overridden.items() if _is_skip(n)}
+    failures, unexplained, skips_ok = [], [], []
     for team, name in boarded.items():
+        if team in skipped:
+            failures.append(f"{team}: override CSV says SKIP but the log boarded "
+                            f"{name!r} -- a SKIP row must keep the team OFF the "
+                            f"board (step 70)")
+            continue
         now = live.get(team)
         if now == name:
             continue
@@ -313,8 +390,11 @@ def override_content_check(season, week, quiet=False):
                                f"roll; needs a look")
     for team, name in overridden.items():
         if team not in boarded:
-            unexplained.append(f"{team}: override CSV has a row ({name!r}) for a "
-                               f"team absent from the log")
+            if team in skipped:
+                skips_ok.append(team)          # absent, as the SKIP intends
+            else:
+                unexplained.append(f"{team}: override CSV has a row ({name!r}) "
+                                   f"for a team absent from the log")
     if not quiet:
         print(f"\n  OVERRIDE CONTENT CHECK (the check that survives a grown file):")
         print(f"    override rows for this week in the CSV : {len(overridden)}"
@@ -322,6 +402,9 @@ def override_content_check(season, week, quiet=False):
         print(f"    log rows re-resolving to the same QB   : "
               f"{len(boarded) - len(failures) - len([u for u in unexplained if ':' in u])}"
               f" of {len(boarded)}")
+        if skips_ok:
+            print(f"    SKIP rows satisfied (team absent from the log, as intended): "
+                  f"{sorted(skips_ok)}")
         for f in failures:
             print(f"    !! OVERRIDE ROW CHANGED: {f}")
         for u in unexplained:

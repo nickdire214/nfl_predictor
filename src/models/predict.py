@@ -249,7 +249,8 @@ def resolve_starters(season, week):
     return starters, summary
 
 
-def run_week(season, week, lines=None, force=False, line_overrides=None, label=None):
+def run_week(season, week, lines=None, force=False, line_overrides=None, label=None,
+             exclude_teams=None):
     """Generate and save QB passing-yards predictions for (season, week).
 
     1. Trains the standard Ridge pipeline on all rows strictly before
@@ -354,6 +355,13 @@ def run_week(season, week, lines=None, force=False, line_overrides=None, label=N
 
     result["generated_at_utc"] = datetime.now(timezone.utc)
     result = result.sort_values("pred_passing_yards", ascending=False).reset_index(drop=True)
+
+    # exclude_teams (added 2026-12-19, DECISIONS row 142): drop the rows of events
+    # that kicked off before this write. Applied AFTER prediction, immediately
+    # before the immutable write, so every carried row is computed exactly as it
+    # would be without the exclusion. The default None is inert.
+    if exclude_teams:
+        result = result[~result["team"].isin(set(exclude_teams))].reset_index(drop=True)
 
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     suffix = f"_{label}" if label else ""

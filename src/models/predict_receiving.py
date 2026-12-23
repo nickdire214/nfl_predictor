@@ -128,7 +128,8 @@ def predict_quantiles(artifacts, pred, position, levels=QUANTILE_LEVELS):
     return pred[:, None] + sigma[:, None] * pool_quantiles[None, :]
 
 
-def run_week_receiving(season, week, line_overrides=None, lines=None, label=None, force=False):
+def run_week_receiving(season, week, line_overrides=None, lines=None, label=None, force=False,
+                       exclude_teams=None):
     """Generate and save receiving-yards predictions for (season, week).
 
     Mirrors src.models.predict.run_week, adapted for the receiving stack:
@@ -244,6 +245,13 @@ def run_week_receiving(season, week, line_overrides=None, lines=None, label=None
 
     result["generated_at_utc"] = datetime.now(timezone.utc)
     result = result.sort_values("pred_receiving_yards", ascending=False).reset_index(drop=True)
+
+    # exclude_teams (added 2026-12-19, DECISIONS row 142): drop the rows of events
+    # that kicked off before this write. Applied AFTER prediction, immediately
+    # before the immutable write, so every carried row is computed exactly as it
+    # would be without the exclusion. The default None is inert.
+    if exclude_teams:
+        result = result[~result["team"].isin(set(exclude_teams))].reset_index(drop=True)
 
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     suffix = f"_{label}" if label else ""

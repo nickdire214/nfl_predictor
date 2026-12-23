@@ -1,7 +1,8 @@
 """Hard-assertion tests for build_prediction_features (src/features/engineer.py).
 
-Read-only verification script (test (b) temporarily rewrites and restores
-data/raw/player_stats.parquet). Exits nonzero if any assertion fails.
+Read-only verification script: test (b) stages its modified player_stats in a
+temporary copy of data/raw (since 2026-12-23; it used to rewrite the production
+file and restore it). Exits nonzero if any assertion fails.
 Run with the venv's python:
     venv\\Scripts\\python.exe scripts\\test_prediction_features.py
 """
@@ -160,11 +161,30 @@ modified_player_stats = original_player_stats[
     ~((original_player_stats["season"] == 2025) & (original_player_stats["week"] == 10))
 ]
 
+# STAGING ONLY, changed 2026-12-23 (DECISIONS.md, that date): the modified input
+# is staged in a TEMPORARY COPY of data/raw and the feature modules are pointed
+# at it, instead of overwriting the production raw file in place and restoring
+# it in `finally` -- which covered an exception but not a killed process. Every
+# assertion below is unchanged; only the directory the fixture is staged in moved.
+import shutil
+import tempfile
+
+_stage = Path(tempfile.mkdtemp(prefix="leakage_stage_"))
+for _f in RAW_DATA_DIR.glob("*.parquet"):
+    shutil.copy2(_f, _stage / _f.name)
+modified_player_stats.to_parquet(_stage / "player_stats.parquet")
+_mods = [m for m in (sys.modules.get(n) for n in (
+    "src.features.engineer", "src.features.receiving", "src.features.rushing"))
+    if m is not None and hasattr(m, "RAW_DATA_DIR")]
+_saved = {m: m.RAW_DATA_DIR for m in _mods}
 try:
-    modified_player_stats.to_parquet(player_stats_path)
+    for _m in _mods:
+        _m.RAW_DATA_DIR = _stage
     leakage_result = build_prediction_features(2025, 10)
 finally:
-    original_player_stats.to_parquet(player_stats_path)
+    for _m, _d in _saved.items():
+        _m.RAW_DATA_DIR = _d
+    shutil.rmtree(_stage, ignore_errors=True)
 
 normal_sorted = normal_result.sort_values("team").reset_index(drop=True)
 leakage_sorted = leakage_result.sort_values("team").reset_index(drop=True)
