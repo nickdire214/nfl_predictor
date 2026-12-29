@@ -547,12 +547,12 @@ These are settled measurements waiting for the threshold question, not open
 problems. Each narrows what a threshold can be keyed on.
 
 1. **`prob_over` is trustworthy only between roughly 0.4 and 0.6.** Pooled over
-   2026 graded weeks 1–15 (fourteen weeks), n=2,660, the band table shows **compression
-   toward 0.5 at both extremes**: the 0.2–0.3 band realizes 0.524 against 0.265
-   predicted and 0.3–0.4 realizes 0.477 against 0.358 (both above, outside ±2SE),
-   while 0.6–0.7 realizes 0.505 against 0.638 (below, outside ±2SE). The two
-   middle bands, holding 1,790 of 2,660 rows, are well calibrated (0.4–0.5 gap
-   +0.038, 0.5–0.6 gap −0.010, both inside ±2SE). **A threshold keyed on a
+   2026 graded weeks 1–16 (fifteen weeks), n=2,886, the band table shows **compression
+   toward 0.5 at both extremes**: the 0.2–0.3 band realizes 0.529 against 0.265
+   predicted and 0.3–0.4 realizes 0.464 against 0.358 (both above, outside ±2SE),
+   while 0.6–0.7 realizes 0.490 against 0.638 (below, outside ±2SE). The two
+   middle bands, holding 1,935 of 2,886 rows, are well calibrated (0.4–0.5 gap
+   +0.039, 0.5–0.6 gap −0.017, both inside ±2SE). **A threshold keyed on a
    confident `prob_over` is keyed on the part of the distribution that is wrong.**
 
    **Caveat: every figure in this item is pooled across all three markets, and
@@ -571,42 +571,42 @@ problems. Each narrows what a threshold can be keyed on.
    This caveat deliberately carries **no figures of its own**; see the
    `Last refreshed` note below and §2 step 4d for why.
 
-   **Every figure here is the POOLED weeks 1–15 reading**, which is the canonical
+   **Every figure here is the POOLED weeks 1–16 reading**, which is the canonical
    one. Weekly readings for the same band are *not* alternative figures for it and
    must not be quoted against it — they aggregate to it exactly (0.6–0.7: weekly
-   n sums to 321 = pooled n, n-weighted realized 0.5047 = pooled 0.5047).
+   n sums to 361 = pooled n, n-weighted realized 0.4903 = pooled 0.4903).
 
    **The weekly series carries no resolving power and must not be read as a trend
    in either direction.** Three measurements, on the 0.6–0.7 band:
-   - All fourteen weekly ±2SE intervals contain the pooled gap of −0.133; **none is
-     distinguishable from it.** The narrowest weekly 2SE is ±0.160 (week 15, n=38)
-     against a pooled ±0.056, because a weekly cell holds 12–38 rows.
-   - **Omnibus dispersion test** of the fourteen realized rates against a constant
-     0.5047, each week weighted by its own binomial variance under that null:
-     **χ² = 9.3536 on 13 df** (χ²/df = 0.72, p for over-dispersion 0.746). The
+   - All fifteen weekly ±2SE intervals contain the pooled gap of −0.147; **none is
+     distinguishable from it.** The narrowest weekly 2SE is ±0.153 (week 16, n=40)
+     against a pooled ±0.053, because a weekly cell holds 12–40 rows.
+   - **Omnibus dispersion test** of the fifteen realized rates against a constant
+     0.4903, each week weighted by its own binomial variance under that null:
+     **χ² = 11.7495 on 14 df** (χ²/df = 0.84, p for over-dispersion 0.626). The
      observed dispersion is **below its expectation**, so **no excess
      week-to-week variation is present in the data** — which is sufficient to
      retire the trend reading. It is **not** a finding of under-dispersion
-     either: p(under-dispersion) is 0.2543. And with only fourteen weekly cells the
+     either: p(under-dispersion) is 0.3736. And with only fifteen weekly cells the
      test has **limited power against modest over-dispersion** (simulated at
      these cell sizes, a true week-to-week rate sd of 0.05 is detected 3% of the
      time and 0.10 only 19%), so this retires the reading on the data in hand
      rather than ruling out a small effect.
    - **Cochran–Armitage trend test** (the canonical 1-df test for a
-     *directional* claim, score = week number): **χ² = 0.6863 on 1 df**,
-     z = +0.83, two-sided p 0.407. It partitions the omnibus test exactly
-     (9.3536 = 0.6863 + 8.6674 on 1 + 12 df), so the two tests cannot disagree
+     *directional* claim, score = week number): **χ² = 0.0000 on 1 df**,
+     z = −0.00, two-sided p 0.999. It partitions the omnibus test exactly
+     (11.7495 = 0.0000 + 11.7495 on 1 + 13 df), so the two tests cannot disagree
      about the total evidence.
-   - Predicted values range only **0.629 to 0.653** across the fourteen weeks (sd
-     0.0067) against a realized range of 0.375 to 0.606. **Band composition is
+   - Predicted values range only **0.629 to 0.653** across the fifteen weeks (sd
+     0.0065) against a realized range of 0.375 to 0.606. **Band composition is
      stable**, so the realized-rate movement is sampling noise, not a changing
      mix of rows.
 
    **The pooled gap is the finding; the per-week ordering is not one.** An
    ordering of weekly cells is reportable only if the omnibus test's
    over-dispersion p is **below 0.01**; a *directional* claim only if
-   Cochran–Armitage's p is **below 0.01**. Neither clears on fourteen weeks (0.746
-   and 0.407). See the 2026-11-18 DECISIONS rows retiring the "weeks 9 and 10
+   Cochran–Armitage's p is **below 0.01**. Neither clears on fifteen weeks (0.626
+   and 0.999). See the 2026-11-18 DECISIONS rows retiring the "weeks 9 and 10
    are the two worst back to back" reading and setting both bars, and the
    2026-11-24 row recording that week 11 came in at −0.109 — the best since
    week 8 — so that sentence would have been contradicted within one week.
@@ -614,7 +614,7 @@ problems. Each narrows what a threshold can be keyed on.
    > **These figures are refreshed every Tuesday** as part of §2 step 4d. If
    > the week count below does not match the graded weeks, the refresh was
    > skipped and the numbers are stale — recompute before quoting them.
-   > **Last refreshed: 2026-12-23, graded weeks 1–15 (fourteen weeks).**
+   > **Last refreshed: 2026-12-29, graded weeks 1–16 (fifteen weeks).**
 2. **Every forward-looking QB prediction carries a fixed +6.7575 yards** from the
    `temp=70` / `wind=0` serve-time fill (see the 2026-11-11 and 2026-11-18
    DECISIONS rows). It is a property of the fitted coefficients and the fill, not

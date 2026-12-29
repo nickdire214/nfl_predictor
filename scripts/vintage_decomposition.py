@@ -1,10 +1,14 @@
-"""Volume / efficiency decomposition for every QB row on the vintage axis.
+"""Three-way error decomposition for every QB row on the vintage axis.
 
     venv\\Scripts\\python.exe scripts\\vintage_decomposition.py
 
-DECISIONS row 147 commits to reporting, for every axis row, the error split
-into a VOLUME part and an EFFICIENCY part, with the vintage dimensions restated
-beside it (rows 131 and 143 fix the shape). Read-only.
+DECISIONS row 147 committed to reporting, for every axis row, the error split
+into a volume part and an efficiency part, with the vintage dimensions restated
+beside it (rows 131 and 143 fix the shape). From 2026-12-29 the split is
+THREE-WAY (the correcting row of that date, under row 95): row 147's two-way
+"volume" part was in fact (prediction - naive) + (window attempts - actual
+attempts) x Y/A, so it attributed the model's own departure from recent form to
+volume. Read-only.
 
 For each row on AXIS:
   * the features the canonical write actually used are REBUILT with
@@ -17,12 +21,20 @@ For each row on AXIS:
     yards from player_stats.
 
   error           = prediction - actual yards
-  volume part     = prediction - (actual attempts x own recent Y/A)
-  efficiency part = (actual attempts x own recent Y/A) - actual yards
-The two parts sum to the error exactly. "Own recent Y/A" is passing_yards_X /
+  naive           = window attempts x own recent Y/A   (attempts_X x Y/A_X)
+  model vs naive  = prediction - naive        (the model's own departure from
+                                               recent form: opponent, script,
+                                               calibration -- NOT volume)
+  volume          = (window attempts - actual attempts) x own recent Y/A
+  efficiency      = (actual attempts x own recent Y/A) - actual yards
+The three terms sum to the error exactly. "Own recent Y/A" is passing_yards_X /
 attempts_X for X in l3, l8, std (std is the SEASON-TO-DATE MEAN in this
-codebase, not a dispersion); each is shown. Shares are part / error, so a share
-above 100 percent or below 0 means the two parts pull in opposite directions.
+codebase, not a dispersion); each is shown. Shares are term / error, so a share
+above 100 percent or below 0 means the terms pull in opposite directions. When
+|error| is under SHARE_MIN_ABS_ERROR (25 yd) the shares are SUPPRESSED and only
+yards print: a share of a near-zero error is arithmetic, not information
+(Jones, +7.16, read +458% / +47% / -405%), and it invites exactly the misreading
+the three-way split exists to prevent. The terms still sum to the error.
 This is a descriptive split anchored on the model's OUTPUT, not a
 decomposition of its internals: the model is not literally attempts x Y/A.
 """
@@ -42,6 +54,7 @@ import src.features.engineer as eng  # noqa: E402
 PRED = ROOT / "data" / "predictions"
 BACKUPS = ROOT / "data" / "_feature_backups"
 QB_WINDOW = 8
+SHARE_MIN_ABS_ERROR = 25.0   # yards; below this, print term yards without shares
 
 # The axis: every clause-1 override row pre-registered as a vintage observation.
 # (season, week, team, qb display name, pre-registering DECISIONS row)
@@ -52,6 +65,9 @@ AXIS = [
     (2026, 14, "WAS", "Jayden Daniels", "row 131"),
     (2026, 15, "MIA", "Malik Willis", "row 143"),
     (2026, 15, "JAX", "Quinn Ewers", "row 143"),
+    (2026, 16, "JAX", "Trevor Lawrence", "row 154"),
+    (2026, 16, "PHI", "Tanner McKee", "row 154"),
+    (2026, 16, "ATL", "Daniel Jones", "row 154"),
 ]
 
 
@@ -119,7 +135,9 @@ def main():
             ya = y / a
             exp_at_actual = att * ya
             row[f"att_{x}"], row[f"ya_{x}"] = a, ya
-            row[f"vol_{x}"] = pred - exp_at_actual
+            row[f"naive_{x}"] = a * ya
+            row[f"mod_{x}"] = pred - a * ya
+            row[f"vol_{x}"] = (a - att) * ya
             row[f"eff_{x}"] = exp_at_actual - yds
         out.append(row)
 
@@ -139,10 +157,18 @@ def main():
               f"std {row['att_std']:.2f}   Y/A l3 {row['ya_l3']:.2f}  l8 {row['ya_l8']:.2f}  "
               f"std {row['ya_std']:.2f}   actual Y/A "
               f"{row['actual'] / row['att_actual'] if row['att_actual'] else float('nan'):.2f}")
+        e = row["error"]
+        show_shares = abs(e) >= SHARE_MIN_ABS_ERROR
+        if not show_shares:
+            print(f"  (|error| {abs(e):.2f} < {SHARE_MIN_ABS_ERROR:.0f} yd: shares suppressed, "
+                  f"yards only -- a share of a near-zero error is not meaningful)")
         for x in ("l3", "l8", "std"):
-            e = row["error"]
-            print(f"  split ({x:<3s})  volume {row[f'vol_{x}']:+8.2f} ({row[f'vol_{x}'] / e:+7.0%})"
-                  f"   efficiency {row[f'eff_{x}']:+8.2f} ({row[f'eff_{x}'] / e:+7.0%})")
+            m, v, f_ = row[f"mod_{x}"], row[f"vol_{x}"], row[f"eff_{x}"]
+
+            def term(val):
+                return f"{val:+8.2f}" + (f" ({val / e:+6.0%})" if show_shares else "")
+            print(f"  split ({x:<3s})  naive {row[f'naive_{x}']:7.1f}   model-vs-naive "
+                  f"{term(m)}   volume {term(v)}   efficiency {term(f_)}")
         print()
 
 
